@@ -5,6 +5,10 @@ import { z } from 'zod';
 export function loadOrderingConfig(source: EnvSource = process.env) {
   return loadConfig(
     {
+      VENUE_ID: z.string().min(1),
+      VENUE_URL: z.url(),
+      IDENTITY_URL: z.url(),
+      SERVICE_CLIENT_SECRET: z.string().min(1),
       VALKEY_URL: z.url(),
       JWKS_URL: z.url(),
       JWT_ISSUER: z.string().min(1),
