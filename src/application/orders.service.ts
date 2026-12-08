@@ -1,6 +1,7 @@
 import type { RowDataPacket } from 'mysql2';
-import type { DbPool } from '../db/pool.js';
-import { madridClock, shiftDate } from '../venue/business-clock.js';
+import type { DbPool } from '@barpraza/service-kit';
+import { businessDate, shiftDate } from '../domain/business-clock.js';
+import { encodeCursor, type Cursor } from '../domain/cursor.js';
 
 export const CHANNELS = ['app', 'bar', 'table', 'phone', 'qr', 'whatsapp', 'aggregator'] as const;
 export const STATUSES = [
@@ -25,6 +26,7 @@ export interface OrdersQuery {
   /** Matches the order number or the customer name, case-insensitively. */
   q?: string;
   limit: number;
+  after?: Cursor;
 }
 
 export interface OrderListItem {
@@ -41,10 +43,12 @@ export interface OrderListItem {
   pickup_at: string | null;
   placed_at: string;
   cancelled_at: string | null;
+  items_count: number;
+  items_summary: string;
 }
 
 export interface OrdersService {
-  list(venueId: string, query: OrdersQuery): Promise<{ data: OrderListItem[] }>;
+  list(venueId: string, query: OrdersQuery): Promise<{ data: OrderListItem[]; next_cursor: string | null }>;
 }
 
 export interface OrdersDeps {
@@ -68,12 +72,18 @@ interface OrderRow extends RowDataPacket {
   cancelled_at: Date | null;
 }
 
+interface LineRow extends RowDataPacket {
+  order_id: string;
+  name: string;
+  qty: number;
+}
+
 interface DateRange {
   from: string;
   to: string;
 }
 
-/** The business dates a period covers, counted in Madrid time. */
+/** The Madrid business dates a period covers. */
 function rangeFor(period: Period, today: string): DateRange {
   if (period === 'yesterday') {
     const yesterday = shiftDate(today, -1);
@@ -88,7 +98,8 @@ function likePattern(text: string): string {
   return `%${text.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
 }
 
-function toItem(row: OrderRow): OrderListItem {
+function toItem(row: OrderRow, lines: LineRow[]): OrderListItem {
+  const own = lines.filter((line) => line.order_id === row.id);
   return {
     id: row.id,
     number: row.number,
@@ -103,7 +114,21 @@ function toItem(row: OrderRow): OrderListItem {
     pickup_at: row.pickup_at === null ? null : row.pickup_at.toISOString(),
     placed_at: row.placed_at.toISOString(),
     cancelled_at: row.cancelled_at === null ? null : row.cancelled_at.toISOString(),
+    items_count: own.reduce((total, line) => total + line.qty, 0),
+    items_summary: own.map((line) => `${String(line.qty)}× ${line.name}`).join(', '),
   };
+}
+
+/** The lines still on the orders of one page, in the order they were added. */
+async function linesOf(pool: DbPool, orderIds: string[]): Promise<LineRow[]> {
+  if (orderIds.length === 0) return [];
+  const [lines] = await pool.query<LineRow[]>(
+    `SELECT order_id, name, qty FROM order_items
+      WHERE order_id IN (?) AND voided_at IS NULL
+      ORDER BY created_at, id`,
+    [orderIds],
+  );
+  return lines;
 }
 
 /** The order list behind the dashboard's search: newest first, one venue, one page. */
@@ -113,9 +138,9 @@ export function createOrdersService(deps: OrdersDeps): OrdersService {
 
   return {
     async list(venueId, query) {
-      const range = rangeFor(query.period, madridClock(now()).date);
+      const range = rangeFor(query.period, businessDate(now()));
       const where = ['venue_id = ?', 'business_date BETWEEN ? AND ?'];
-      const params: Array<string | number> = [venueId, range.from, range.to];
+      const params: Array<string | number | Date> = [venueId, range.from, range.to];
       if (query.channel !== undefined) {
         where.push('channel = ?');
         params.push(query.channel);
@@ -129,19 +154,29 @@ export function createOrdersService(deps: OrdersDeps): OrdersService {
         const pattern = likePattern(query.q);
         params.push(pattern, pattern);
       }
-      params.push(query.limit);
+      if (query.after !== undefined) {
+        where.push('(placed_at, id) < (?, ?)');
+        params.push(query.after.placedAt, query.after.id);
+      }
+      params.push(query.limit + 1);
 
       const [rows] = await pool.query<OrderRow[]>(
         `SELECT id, number, DATE_FORMAT(business_date, '%Y-%m-%d') AS business_date,
                 channel, status, customer_name, total_cents, payment_mode, is_asap,
                 is_demo, pickup_at, placed_at, cancelled_at
-           FROM ordering_orders
+           FROM orders
           WHERE ${where.join(' AND ')}
           ORDER BY placed_at DESC, id DESC
           LIMIT ?`,
         params,
       );
-      return { data: rows.map(toItem) };
+      const page = rows.slice(0, query.limit);
+      const lines = await linesOf(pool, page.map((row) => row.id));
+      const last = rows.length > query.limit ? page.at(-1) : undefined;
+      return {
+        data: page.map((row) => toItem(row, lines)),
+        next_cursor: last === undefined ? null : encodeCursor({ placedAt: last.placed_at, id: last.id }),
+      };
     },
   };
 }

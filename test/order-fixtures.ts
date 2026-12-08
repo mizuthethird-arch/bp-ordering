@@ -1,7 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import type { DbPool } from '../../src/db/pool.js';
-
-// Orders written straight to the table, so each test states exactly the rows it needs.
+import type { DbPool } from '@barpraza/service-kit';
 
 export interface OrderSeed {
   venueId: string;
@@ -26,7 +24,7 @@ const instant = (value: string | undefined): Date | null =>
 export async function insertOrder(pool: DbPool, seed: OrderSeed): Promise<string> {
   const id = randomUUID();
   await pool.query(
-    `INSERT INTO ordering_orders
+    `INSERT INTO orders
        (id, venue_id, number, business_date, channel, status, customer_name,
         subtotal_cents, total_cents, is_demo, is_asap, pickup_at, cancelled_at, placed_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -51,5 +49,17 @@ export async function insertOrder(pool: DbPool, seed: OrderSeed): Promise<string
 }
 
 export async function clearOrders(pool: DbPool, venueIds: ReadonlyArray<string>): Promise<void> {
-  await pool.query(`DELETE FROM ordering_orders WHERE venue_id IN (?)`, [venueIds]);
+  await pool.query(`DELETE FROM orders WHERE venue_id IN (?)`, [venueIds]);
+}
+
+export async function insertLine(
+  pool: DbPool,
+  orderId: string,
+  line: { name: string; qty: number; voided?: boolean },
+): Promise<void> {
+  await pool.query(
+    `INSERT INTO order_items (id, order_id, variant_id, name, price_cents, qty, voided_at)
+     VALUES (UUID(), ?, UUID(), ?, 100, ?, ?)`,
+    [orderId, line.name, line.qty, line.voided === true ? new Date() : null],
+  );
 }

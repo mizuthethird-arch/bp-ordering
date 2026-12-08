@@ -1,27 +1,21 @@
+import { runMigrations, type DbPool } from '@barpraza/service-kit';
+import { BAR_PRAZA_VENUE_ID as VENUE_ID, startMysql, type MysqlHandle, type TestDatabase } from '@barpraza/testing';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { parseEnv } from '../../src/config/env.js';
-import { createPool, type DbPool } from '../../src/db/pool.js';
-import { runMigrations } from '../../src/db/migrate.js';
-import { createOrdersService, type OrdersService } from '../../src/orders/orders.service.js';
-import { seedLoginFixtures, clearLoginFixtures, VENUE_ID } from '../helpers/login-fixtures.js';
-import { clearOrders, insertOrder } from '../helpers/order-fixtures.js';
+import { createOrdersService, type OrdersService } from '../src/application/orders.service.js';
+import { decodeCursor } from '../src/domain/cursor.js';
+import { clearOrders, insertLine, insertOrder } from './order-fixtures.js';
 
-// The order list for the dashboard, against a real MySQL with a fixed clock.
-// 2026-11-09 is a Monday; the venue's business date is the Madrid date.
-
-const env = parseEnv(process.env);
 const OTHER_VENUE = '22222222-aaaa-aaaa-aaaa-222222222222';
 
+let mysql: MysqlHandle;
+let db: TestDatabase;
 let pool: DbPool;
 
 beforeAll(async () => {
-  pool = createPool(env);
-  await runMigrations(pool);
-  await seedLoginFixtures(pool);
-  await pool.query('INSERT IGNORE INTO venue_venues (id, name) VALUES (?, ?)', [
-    OTHER_VENUE,
-    'Other venue',
-  ]);
+  mysql = await startMysql();
+  db = await mysql.createDatabase();
+  pool = db.pool;
+  await runMigrations(pool, 'migrations');
 });
 
 beforeEach(async () => {
@@ -29,10 +23,8 @@ beforeEach(async () => {
 });
 
 afterAll(async () => {
-  await clearOrders(pool, [VENUE_ID, OTHER_VENUE]);
-  await pool.query('DELETE FROM venue_venues WHERE id = ?', [OTHER_VENUE]);
-  await clearLoginFixtures(pool);
-  await pool.end();
+  await db.drop();
+  await mysql.stop();
 });
 
 function service(at = '2026-11-09T12:00:00+01:00'): OrdersService {
@@ -77,6 +69,8 @@ describe('orders list', () => {
       pickup_at: null,
       placed_at: '2026-11-09T10:00:00.000Z',
       cancelled_at: null,
+      items_count: 0,
+      items_summary: '',
     });
   });
 
@@ -164,8 +158,8 @@ describe('orders list', () => {
     expect(
       (await service().list(VENUE_ID, { ...DEFAULTS, q: '#45' })).data.map((o) => o.number),
     ).toEqual(['#45']);
-    expect(await service().list(VENUE_ID, { ...DEFAULTS, q: '%' })).toEqual({ data: [] });
-    expect(await service().list(VENUE_ID, { ...DEFAULTS, q: '_' })).toEqual({ data: [] });
+    expect(await service().list(VENUE_ID, { ...DEFAULTS, q: '%' })).toEqual({ data: [], next_cursor: null });
+    expect(await service().list(VENUE_ID, { ...DEFAULTS, q: '_' })).toEqual({ data: [], next_cursor: null });
   });
 
   it('caps the number of rows at the limit', async () => {
@@ -190,7 +184,7 @@ describe('orders list', () => {
       placedAt: '2026-11-09T11:00:00+01:00',
       totalCents: 100,
     });
-    expect(await service().list(VENUE_ID, DEFAULTS)).toEqual({ data: [] });
+    expect(await service().list(VENUE_ID, DEFAULTS)).toEqual({ data: [], next_cursor: null });
   });
 
   it('shows the pickup time, the asap flag and the cancellation time when set', async () => {
@@ -215,7 +209,7 @@ describe('orders list', () => {
 
   it('uses the wall clock when no clock is given', async () => {
     const live = createOrdersService({ pool });
-    expect(await live.list(VENUE_ID, DEFAULTS)).toEqual({ data: [] });
+    expect(await live.list(VENUE_ID, DEFAULTS)).toEqual({ data: [], next_cursor: null });
   });
 
   it('includes demo orders and marks them', async () => {
@@ -229,5 +223,64 @@ describe('orders list', () => {
     });
     const body = await service().list(VENUE_ID, DEFAULTS);
     expect(body.data[0]?.is_demo).toBe(true);
+  });
+
+  it('counts and names the lines still on each order', async () => {
+    const id = await insertOrder(pool, {
+      venueId: VENUE_ID,
+      number: '#80',
+      date: '2026-11-09',
+      placedAt: '2026-11-09T11:00:00+01:00',
+      totalCents: 100,
+    });
+    await insertLine(pool, id, { name: 'Pulpo', qty: 2 });
+    await insertLine(pool, id, { name: 'Tortilla', qty: 1, voided: true });
+
+    const body = await service().list(VENUE_ID, DEFAULTS);
+    expect(body.data[0]).toMatchObject({ items_count: 2, items_summary: '2× Pulpo' });
+  });
+
+  it('pages with a cursor, without repeating or skipping orders placed at the same instant', async () => {
+    for (const number of ['#1', '#2', '#3', '#4', '#5']) {
+      await insertOrder(pool, {
+        venueId: VENUE_ID,
+        number,
+        date: '2026-11-09',
+        placedAt: '2026-11-09T11:00:00+01:00',
+        totalCents: 100,
+      });
+    }
+    const seen: string[] = [];
+    let cursor: string | null = null;
+    do {
+      const after = cursor === null ? null : decodeCursor(cursor);
+      const page = await service().list(VENUE_ID, { ...DEFAULTS, limit: 2, ...(after && { after }) });
+      seen.push(...page.data.map((o) => o.number));
+      cursor = page.next_cursor;
+    } while (cursor !== null);
+    expect(seen.sort()).toEqual(['#1', '#2', '#3', '#4', '#5']);
+  });
+
+  it('gives no cursor when the last page is exactly full', async () => {
+    await insertOrder(pool, {
+      venueId: VENUE_ID,
+      number: '#1',
+      date: '2026-11-09',
+      placedAt: '2026-11-09T11:00:00+01:00',
+      totalCents: 100,
+    });
+    expect((await service().list(VENUE_ID, { ...DEFAULTS, limit: 1 })).next_cursor).toBeNull();
+  });
+
+  it('still counts the 19th as today at 01:30 on the 20th', async () => {
+    await insertOrder(pool, {
+      venueId: VENUE_ID,
+      number: '#19',
+      date: '2026-11-19',
+      placedAt: '2026-11-19T23:30:00+01:00',
+      totalCents: 100,
+    });
+    const body = await service('2026-11-20T01:30:00+01:00').list(VENUE_ID, DEFAULTS);
+    expect(body.data.map((o) => o.number)).toEqual(['#19']);
   });
 });
