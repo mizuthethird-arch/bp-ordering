@@ -4,15 +4,7 @@ import { businessDate, shiftDate } from '../domain/business-clock.js';
 import { encodeCursor, type Cursor } from '../domain/cursor.js';
 
 export const CHANNELS = ['app', 'bar', 'table', 'phone', 'qr', 'whatsapp', 'aggregator'] as const;
-export const STATUSES = [
-  'new',
-  'preparing',
-  'ready',
-  'collected',
-  'open',
-  'paid',
-  'cancelled',
-] as const;
+export const STATUSES = ['new', 'preparing', 'ready', 'collected', 'open', 'paid', 'cancelled'] as const;
 export const PERIODS = ['today', 'yesterday', 'last_7_days'] as const;
 
 export type Channel = (typeof CHANNELS)[number];
@@ -171,7 +163,10 @@ export function createOrdersService(deps: OrdersDeps): OrdersService {
         params,
       );
       const page = rows.slice(0, query.limit);
-      const lines = await linesOf(pool, page.map((row) => row.id));
+      const lines = await linesOf(
+        pool,
+        page.map((row) => row.id),
+      );
       const last = rows.length > query.limit ? page.at(-1) : undefined;
       return {
         data: page.map((row) => toItem(row, lines)),

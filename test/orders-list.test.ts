@@ -152,12 +152,8 @@ describe('orders list', () => {
       customerName: 'Luis',
     });
 
-    expect(
-      (await service().list(VENUE_ID, { ...DEFAULTS, q: 'garc' })).data.map((o) => o.number),
-    ).toEqual(['#44']);
-    expect(
-      (await service().list(VENUE_ID, { ...DEFAULTS, q: '#45' })).data.map((o) => o.number),
-    ).toEqual(['#45']);
+    expect((await service().list(VENUE_ID, { ...DEFAULTS, q: 'garc' })).data.map((o) => o.number)).toEqual(['#44']);
+    expect((await service().list(VENUE_ID, { ...DEFAULTS, q: '#45' })).data.map((o) => o.number)).toEqual(['#45']);
     expect(await service().list(VENUE_ID, { ...DEFAULTS, q: '%' })).toEqual({ data: [], next_cursor: null });
     expect(await service().list(VENUE_ID, { ...DEFAULTS, q: '_' })).toEqual({ data: [], next_cursor: null });
   });

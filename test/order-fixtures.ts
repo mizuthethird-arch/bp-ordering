@@ -18,8 +18,7 @@ export interface OrderSeed {
   cancelledAt?: string;
 }
 
-const instant = (value: string | undefined): Date | null =>
-  value === undefined ? null : new Date(value);
+const instant = (value: string | undefined): Date | null => (value === undefined ? null : new Date(value));
 
 export async function insertOrder(pool: DbPool, seed: OrderSeed): Promise<string> {
   const id = randomUUID();

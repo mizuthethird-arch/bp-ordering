@@ -24,7 +24,10 @@ async function columns(table: string): Promise<string[]> {
 describe('migrations', () => {
   it.each([
     ['orders', ['customer_id', 'table_id', 'device_id', 'business_date']],
-    ['order_items', ['variant_id', 'name', 'price_cents', 'qty', 'note', 'station', 'sent_at', 'served_at', 'voided_at', 'version']],
+    [
+      'order_items',
+      ['variant_id', 'name', 'price_cents', 'qty', 'note', 'station', 'sent_at', 'served_at', 'voided_at', 'version'],
+    ],
     ['order_events', ['order_id', 'type', 'staff_name', 'device_name']],
     ['order_counters', ['venue_id', 'business_date', 'last_number']],
     ['pickup_slots', ['starts_at', 'capacity', 'reserved']],
@@ -42,7 +45,9 @@ describe('migrations', () => {
 
   it('refuses to reserve a slot over its capacity', async () => {
     await expect(
-      db.pool.query('INSERT INTO pickup_slots (venue_id, starts_at, capacity, reserved) VALUES (?, NOW(3), 4, 5)', ['v']),
+      db.pool.query('INSERT INTO pickup_slots (venue_id, starts_at, capacity, reserved) VALUES (?, NOW(3), 4, 5)', [
+        'v',
+      ]),
     ).rejects.toThrow(/chk_pickup_slots_capacity/);
   });
 
