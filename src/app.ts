@@ -2,7 +2,9 @@ import { createService, pingBroker, pingDb, type Broker, type createAuth, type D
 import type { Express } from 'express';
 import type { Logger } from 'pino';
 import type { OrdersService } from './application/orders.service.js';
+import type { SlotsService } from './application/slots.service.js';
 import { registerOrderRoutes } from './http/orders.js';
+import { registerPickupSlotRoutes } from './http/pickup-slots.js';
 
 export interface AppDeps {
   serviceName: string;
@@ -10,6 +12,7 @@ export interface AppDeps {
   logger: Logger;
   broker: Broker;
   orders: OrdersService;
+  slots: SlotsService;
   auth: Pick<ReturnType<typeof createAuth>, 'requireStaff'>;
 }
 
@@ -20,6 +23,9 @@ export function buildApp(deps: AppDeps): Express {
     logger: deps.logger,
     ping: () => pingDb(deps.pool),
     pingBroker: () => pingBroker(deps.broker),
-    routes: (app) => registerOrderRoutes(app, deps.orders, deps.auth),
+    routes: (app) => {
+      registerOrderRoutes(app, deps.orders, deps.auth);
+      registerPickupSlotRoutes(app, deps.slots);
+    },
   });
 }

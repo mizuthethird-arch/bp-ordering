@@ -16,6 +16,7 @@ import { encodeCursor } from '../src/domain/cursor.js';
 const pool = { query: () => Promise.resolve([[{ ok: 1 }], []]) } as unknown as DbPool;
 const broker = { channel: () => Promise.resolve({ close: () => Promise.resolve() }) } as unknown as Broker;
 const orders = { list: vi.fn() };
+const slots = { free: vi.fn() };
 
 let jwks: TestJwks;
 let token: string;
@@ -38,6 +39,7 @@ const app = () =>
     logger: createLogger('silent'),
     broker,
     orders,
+    slots,
     auth: createAuth({ jwksUrl: `${jwks.url}/jwks`, issuer: jwks.issuer }),
   });
 
@@ -115,6 +117,10 @@ describe('config', () => {
     VALKEY_URL: 'redis://valkey:6379',
     JWKS_URL: 'http://identity/jwks',
     JWT_ISSUER: 'https://identity.barpraza.test',
+    VENUE_ID: '11111111-1111-1111-1111-111111111111',
+    VENUE_URL: 'http://venue:3000',
+    IDENTITY_URL: 'http://identity:3000',
+    SERVICE_CLIENT_SECRET: 'secret',
   };
 
   it('reads the settings, with the staff cookie of identity by default', () => {
