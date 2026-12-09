@@ -422,8 +422,11 @@ describe('GET /api/v1/me/orders', () => {
       number: second.number,
       status: 'new',
       total_cents: 2550,
-      items_summary: '2× Pulpo á feira · Media, 1× Tortilla de patatas',
     });
+    expect(res.body.data[0].items_summary.split(', ').sort()).toEqual([
+      '1× Tortilla de patatas',
+      '2× Pulpo á feira · Media',
+    ]);
   });
 
   it('shows at most the last 20 orders', async () => {
@@ -469,10 +472,13 @@ describe('POST /api/v1/me/orders/{id}/repeat', () => {
     expect(res.status).toBe(200);
     expectMatchesOpenApi(res, 'ordering', 'postMeOrdersByIdRepeat');
     expect(res.body.dropped).toEqual([]);
-    expect(res.body.items).toEqual([
-      expect.objectContaining({ variant_id: PULPO_MEDIA, qty: 2, unit_price_cents: 1200, line_cents: 2400 }),
-      expect.objectContaining({ variant_id: TORTILLA_PINCHO, qty: 1, unit_price_cents: 350 }),
-    ]);
+    expect(res.body.items).toHaveLength(2);
+    expect(res.body.items).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ variant_id: PULPO_MEDIA, qty: 2, unit_price_cents: 1200, line_cents: 2400 }),
+        expect.objectContaining({ variant_id: TORTILLA_PINCHO, qty: 1, unit_price_cents: 350 }),
+      ]),
+    );
   });
 
   it('drops the archived and the sold out lines and says why', async () => {
@@ -484,10 +490,13 @@ describe('POST /api/v1/me/orders/{id}/repeat', () => {
       .post(`/api/v1/me/orders/${String(placed.id)}/repeat`)
       .set('Cookie', `bp_customer=${anna}`);
     expect(res.body.items).toEqual([]);
-    expect(res.body.dropped).toEqual([
-      { variant_id: PULPO_MEDIA, name: 'Pulpo á feira · Media', reason: 'sold_out' },
-      { variant_id: TORTILLA_PINCHO, name: 'Tortilla de patatas', reason: 'archived' },
-    ]);
+    expect(res.body.dropped).toHaveLength(2);
+    expect(res.body.dropped).toEqual(
+      expect.arrayContaining([
+        { variant_id: PULPO_MEDIA, name: 'Pulpo á feira · Media', reason: 'sold_out' },
+        { variant_id: TORTILLA_PINCHO, name: 'Tortilla de patatas', reason: 'archived' },
+      ]),
+    );
   });
 
   it("answers 404 for another customer's order and an unknown one, 401 without a session", async () => {

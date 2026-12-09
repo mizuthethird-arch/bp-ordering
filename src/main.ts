@@ -17,6 +17,7 @@ import { createOrderSaga } from './application/order-saga.js';
 import { createOrderMovesService } from './application/order-moves.service.js';
 import { createOrdersService } from './application/orders.service.js';
 import { createSlotsService } from './application/slots.service.js';
+import { createTrackingService } from './application/tracking.service.js';
 import { loadOrderingConfig } from './config.js';
 import { consumeEvents } from './consumers/events.js';
 import { consumeSagaReplies } from './consumers/saga-replies.js';
@@ -36,6 +37,7 @@ const auth = createAuth({
   jwksUrl: config.JWKS_URL,
   issuer: config.JWT_ISSUER,
   staffCookie: config.STAFF_COOKIE,
+  customerCookie: config.CUSTOMER_COOKIE,
   denylist: createSessionDenylist(valkey),
   identityUrl: config.IDENTITY_URL,
   clientId: 'ordering',
@@ -63,8 +65,12 @@ const app = buildApp({
   slots,
   checkout: createCheckoutService({ pool, venueId: config.VENUE_ID, saga, slots, readMenu: catalog.readMenu }),
   moves: createOrderMovesService({ pool }),
+  tracking: createTrackingService({ pool }),
+  stream: { pollMs: config.STREAM_POLL_MS, heartbeatMs: 25_000, maxPerIp: config.STREAMS_PER_IP },
   placeLimit,
   auth,
+  staffCookie: config.STAFF_COOKIE,
+  customerCookie: config.CUSTOMER_COOKIE,
 });
 const server = app.listen(config.PORT, () => {
   logger.info({ port: config.PORT }, 'listening');

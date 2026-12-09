@@ -1,9 +1,18 @@
-import { AppError, idempotent, type createAuth, type DbPool, type StaffIdentity } from '@barpraza/service-kit';
+import {
+  AppError,
+  idempotent,
+  type createAuth,
+  type CustomerIdentity,
+  type DbPool,
+  type StaffIdentity,
+} from '@barpraza/service-kit';
 import type { ErrorRequestHandler, Express, RequestHandler } from 'express';
 import { z } from 'zod';
 import type { CheckoutService } from '../application/checkout.service.js';
 import type { OrderMovesService } from '../application/order-moves.service.js';
 import { OrderError } from '../domain/order-state.js';
+import { actorNames } from './cookies.js';
+import { TRACK_COOKIE } from './tracking.js';
 
 const cartLine = z.strictObject({
   variant_id: z.string().min(1).max(36),
@@ -46,13 +55,48 @@ export interface OrderCheckoutDeps {
   pool: DbPool;
   checkout: CheckoutService;
   moves: OrderMovesService;
-  auth: Pick<ReturnType<typeof createAuth>, 'requireStaff'>;
+  auth: Pick<ReturnType<typeof createAuth>, 'requireStaff' | 'requireCustomer'>;
   /** Limits POST /orders per client address. */
   placeLimit: RequestHandler;
+  staffCookie: string;
+  customerCookie: string;
 }
+
+const TRACK_MAX_AGE_MS = 86_400_000;
+
+/** Sets the bp_track cookie the tracking stream reads, also when a replay answers the stored order. */
+const setTrackingCookie: RequestHandler = (_req, res, next) => {
+  const json = res.json.bind(res);
+  res.json = (body: { id?: unknown; tracking_token?: unknown }) => {
+    if (res.statusCode === 201 && typeof body.id === 'string' && typeof body.tracking_token === 'string') {
+      res.cookie(TRACK_COOKIE, body.tracking_token, {
+        path: `/api/v1/orders/${body.id}`,
+        httpOnly: true,
+        secure: true,
+        sameSite: 'strict',
+        maxAge: TRACK_MAX_AGE_MS,
+      });
+    }
+    return json(body);
+  };
+  next();
+};
 
 export function registerOrderCheckoutRoutes(app: Express, deps: OrderCheckoutDeps): void {
   const { checkout, moves, auth } = deps;
+  const requireCustomer = auth.requireCustomer();
+
+  /** Signs the order to the customer when a valid customer session comes with it; otherwise it stays a guest order. */
+  const optionalCustomer: RequestHandler = async (req, res, next) => {
+    if (req.header('cookie')?.includes(`${deps.customerCookie}=`) === true) {
+      try {
+        await requireCustomer(req, res, () => undefined);
+      } catch {
+        res.locals['customer'] = undefined;
+      }
+    }
+    next();
+  };
 
   app.post('/api/v1/orders/quote', async (req, res) => {
     res.json(await checkout.quote(parse(quoteSchema, req.body)));
@@ -61,10 +105,12 @@ export function registerOrderCheckoutRoutes(app: Express, deps: OrderCheckoutDep
   app.post(
     '/api/v1/orders',
     deps.placeLimit,
-    idempotent(deps.pool, 'orders.place', async (req, tx) => ({
-      status: 201,
-      body: await checkout.place(tx, parse(placeSchema, req.body)),
-    })),
+    optionalCustomer,
+    setTrackingCookie,
+    idempotent(deps.pool, 'orders.place', async (req, tx) => {
+      const customer = req.res?.locals['customer'] as CustomerIdentity | undefined;
+      return { status: 201, body: await checkout.place(tx, parse(placeSchema, req.body), customer?.userId ?? null) };
+    }),
   );
 
   app.get('/api/v1/orders/:id', async (req, res, next) => {
@@ -85,12 +131,14 @@ export function registerOrderCheckoutRoutes(app: Express, deps: OrderCheckoutDep
 
   app.post('/api/v1/orders/:id/status', auth.requireStaff('console.status'), async (req, res) => {
     const { to } = parse(moveSchema, req.body);
-    res.json(await moves.move(String(req.params['id']), to, res.locals.staff as StaffIdentity));
+    const staff = res.locals.staff as StaffIdentity;
+    res.json(await moves.move(String(req.params['id']), to, staff, actorNames(req, deps.staffCookie)));
   });
 
   app.post('/api/v1/orders/:id/cancel', auth.requireStaff('orders.cancel'), async (req, res) => {
     const { reason } = parse(cancelSchema, req.body);
-    res.json(await moves.cancel(String(req.params['id']), reason, res.locals.staff as StaffIdentity));
+    const staff = res.locals.staff as StaffIdentity;
+    res.json(await moves.cancel(String(req.params['id']), reason, staff, actorNames(req, deps.staffCookie)));
   });
 
   app.use('/api/v1/orders', orderErrors);
