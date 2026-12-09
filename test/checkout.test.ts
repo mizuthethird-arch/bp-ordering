@@ -1,0 +1,261 @@
+import { createHash } from 'node:crypto';
+import { withTransaction } from '@barpraza/service-kit';
+import { BAR_PRAZA_VENUE_ID, startMysql, type MysqlHandle, type TestDatabase } from '@barpraza/testing';
+import type { RowDataPacket } from 'mysql2';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createCheckoutService, type CheckoutService, type PlaceInput } from '../src/application/checkout.service.js';
+import { createSlotsService } from '../src/application/slots.service.js';
+import { OrderError } from '../src/domain/order-state.js';
+import { saveMenu } from '../src/infrastructure/catalog-variants.repository.js';
+import { saveRules } from '../src/infrastructure/venue-rules.repository.js';
+import { PULPO_ENTERA, PULPO_MEDIA, TORTILLA_PINCHO, dish, tortilla } from './catalog-fixtures.js';
+import { venueRules } from './venue-fixtures.js';
+
+let mysql: MysqlHandle;
+let db: TestDatabase;
+let now: Date;
+const readMenu = vi.fn();
+
+beforeAll(async () => {
+  mysql = await startMysql();
+  db = await mysql.createDatabase({ migrationsDir: 'migrations' });
+});
+afterAll(async () => {
+  await db.drop();
+  await mysql.stop();
+});
+beforeEach(async () => {
+  now = new Date('2026-11-20T12:02:00.000Z');
+  for (const table of [
+    'order_events',
+    'order_items',
+    'orders',
+    'order_counters',
+    'pickup_slots',
+    'outbox',
+    'catalog_variants',
+    'venue_rules',
+  ]) {
+    await db.pool.query(`DELETE FROM ${table}`);
+  }
+  await saveRules(db.pool, BAR_PRAZA_VENUE_ID, venueRules({ read_at: '2026-11-20T08:00:00.000Z' }));
+  await saveMenu(db.pool, [dish(), tortilla()]);
+  readMenu.mockReset().mockResolvedValue([dish(), tortilla()]);
+});
+
+const service = (): CheckoutService => {
+  const clock = () => now;
+  const slots = createSlotsService({ pool: db.pool, venueId: BAR_PRAZA_VENUE_ID, readRules: vi.fn(), now: clock });
+  return createCheckoutService({ pool: db.pool, venueId: BAR_PRAZA_VENUE_ID, slots, readMenu, now: clock });
+};
+
+const cart = (change: Partial<PlaceInput> = {}): PlaceInput => ({
+  items: [
+    { variant_id: PULPO_MEDIA, qty: 2, note: 'sin pimentón' },
+    { variant_id: TORTILLA_PINCHO, qty: 1 },
+  ],
+  pickup: 'asap',
+  customer_name: 'Ana',
+  ...change,
+});
+
+const place = (input = cart()) => withTransaction(db.pool, (tx) => service().place(tx, input));
+
+async function refusal(promise: Promise<unknown>): Promise<OrderError> {
+  const error = await promise.catch((caught: unknown) => caught);
+  expect(error).toBeInstanceOf(OrderError);
+  return error as OrderError;
+}
+
+describe('quote', () => {
+  it('prices the cart from ordering’s copy of the catalog and takes the first free slot for asap', async () => {
+    const quote = await service().quote(cart());
+    expect(quote).toEqual({
+      items: [
+        {
+          variant_id: PULPO_MEDIA,
+          name: 'Pulpo á feira · Media',
+          qty: 2,
+          unit_price_cents: 1100,
+          line_cents: 2200,
+          note: 'sin pimentón',
+        },
+        {
+          variant_id: TORTILLA_PINCHO,
+          name: 'Tortilla de patatas',
+          qty: 1,
+          unit_price_cents: 350,
+          line_cents: 350,
+          note: null,
+        },
+      ],
+      subtotal_cents: 2550,
+      total_cents: 2550,
+      pickup_at: '2026-11-20T12:30:00.000Z',
+    });
+  });
+
+  it('accepts a free slot named by its time', async () => {
+    expect((await service().quote(cart({ pickup: '2026-11-20T13:00:00.000Z' }))).pickup_at).toBe(
+      '2026-11-20T13:00:00.000Z',
+    );
+  });
+
+  it('refuses an unknown or sold-out variant with product_unavailable', async () => {
+    expect((await refusal(service().quote(cart({ items: [{ variant_id: 'nope', qty: 1 }] })))).body()).toEqual({
+      error: { code: 'product_unavailable', message: 'A product in the cart is not available', variant_id: 'nope' },
+    });
+    await saveMenu(db.pool, [dish({ is_available: false })]);
+    const error = await refusal(service().quote(cart({ items: [{ variant_id: PULPO_ENTERA, qty: 1 }] })));
+    expect(error.status).toBe(409);
+    expect(error.details).toEqual({ variant_id: PULPO_ENTERA });
+  });
+
+  it('fills an empty copy of the catalog from the menu once', async () => {
+    await db.pool.query('DELETE FROM catalog_variants');
+    await service().quote(cart());
+    await service().quote(cart());
+    expect(readMenu).toHaveBeenCalledTimes(1);
+  });
+
+  it('refuses with not_accepting_orders while paused or with no slot left today', async () => {
+    await saveRules(
+      db.pool,
+      BAR_PRAZA_VENUE_ID,
+      venueRules({ read_at: '2026-11-20T09:00:00.000Z', paused: true, paused_until: null }),
+    );
+    expect((await refusal(service().quote(cart()))).code).toBe('not_accepting_orders');
+    expect((await refusal(service().quote(cart({ pickup: '2026-11-20T13:00:00.000Z' })))).code).toBe(
+      'not_accepting_orders',
+    );
+  });
+
+  it('refuses a time that is not a free slot with slot_full', async () => {
+    expect((await refusal(service().quote(cart({ pickup: '2026-11-20T13:07:00.000Z' })))).code).toBe('slot_full');
+    expect((await refusal(service().quote(cart({ pickup: 'tomorrow' })))).code).toBe('slot_full');
+  });
+
+  it('merges two lines of the same variant into the right count of lookups', async () => {
+    const quote = await service().quote(
+      cart({
+        items: [
+          { variant_id: PULPO_MEDIA, qty: 1 },
+          { variant_id: PULPO_MEDIA, qty: 3 },
+        ],
+      }),
+    );
+    expect(quote.total_cents).toBe(4400);
+  });
+});
+
+describe('place', () => {
+  it('saves the order with its lines, a number, a hashed tracking token and order.created', async () => {
+    const placed = await place(cart({ customer_email: 'ana@example.test', notes: 'Llamo al llegar', locale: 'gl' }));
+    expect(placed).toMatchObject({
+      number: '1',
+      status: 'new',
+      channel: 'app',
+      customer_name: 'Ana',
+      pickup_at: '2026-11-20T12:30:00.000Z',
+      placed_at: '2026-11-20T12:02:00.000Z',
+      total_cents: 2550,
+    });
+    expect(placed.tracking_token).toMatch(/^[0-9a-f]{32}$/);
+    expect(placed.items).toHaveLength(2);
+    const [[order]] = await db.pool.query<RowDataPacket[]>('SELECT * FROM orders WHERE id = ?', [placed.id]);
+    expect(order).toMatchObject({
+      tracking_token_hash: createHash('sha256').update(placed.tracking_token).digest('hex'),
+      customer_email: 'ana@example.test',
+      locale: 'gl',
+      notes: 'Llamo al llegar',
+      business_date: expect.any(Date),
+      is_asap: 1,
+    });
+    const [events] = await db.pool.query<RowDataPacket[]>('SELECT type, payload FROM outbox');
+    expect(events).toEqual([
+      {
+        type: 'order.created',
+        payload: expect.objectContaining({
+          data: {
+            order_id: placed.id,
+            number: 1,
+            channel: 'app',
+            total_cents: 2550,
+            pickup_at: '2026-11-20T12:30:00.000Z',
+            customer_email: 'ana@example.test',
+            customer_id: null,
+            locale: 'gl',
+          },
+        }),
+      },
+    ]);
+    const [history] = await db.pool.query<RowDataPacket[]>('SELECT type, to_status, actor_kind FROM order_events');
+    expect(history).toEqual([{ type: 'created', to_status: 'new', actor_kind: 'customer' }]);
+  });
+
+  it('numbers the orders of one business date in turn and starts again the next day', async () => {
+    expect((await place()).number).toBe('1');
+    expect((await place()).number).toBe('2');
+    now = new Date('2026-11-21T12:02:00.000Z');
+    expect((await place()).number).toBe('1');
+  });
+
+  it('marks a chosen time as not asap and keeps the default locale es', async () => {
+    const placed = await place(cart({ pickup: '2026-11-20T13:00:00.000Z' }));
+    const [[order]] = await db.pool.query<RowDataPacket[]>(
+      'SELECT is_asap, locale, customer_email FROM orders WHERE id = ?',
+      [placed.id],
+    );
+    expect(order).toEqual({ is_asap: 0, locale: 'es', customer_email: null });
+  });
+
+  it('gives the last place of a slot to one order and refuses the next with slot_full', async () => {
+    const time = '2026-11-20T13:00:00.000Z';
+    await db.pool.query('INSERT INTO pickup_slots (venue_id, starts_at, capacity, reserved) VALUES (?, ?, 4, 3)', [
+      BAR_PRAZA_VENUE_ID,
+      new Date(time),
+    ]);
+    const results = await Promise.allSettled([place(cart({ pickup: time })), place(cart({ pickup: time }))]);
+    expect(results.filter((result) => result.status === 'fulfilled')).toHaveLength(1);
+    const failed = results.find((result) => result.status === 'rejected');
+    expect((failed?.reason as OrderError).code).toBe('slot_full');
+    const [[slot]] = await db.pool.query<RowDataPacket[]>('SELECT reserved FROM pickup_slots WHERE starts_at = ?', [
+      new Date(time),
+    ]);
+    expect(slot?.['reserved']).toBe(4);
+  });
+
+  it('lets an unexpected database error through', async () => {
+    const broken = { query: () => Promise.reject(new Error('db down')) };
+    const slots = {
+      free: () =>
+        Promise.resolve({
+          date: '2026-11-20',
+          asap: { starts_at: '2026-11-20T12:30:00.000Z', remaining: 4 },
+          slots: [],
+        }),
+    };
+    const checkout = createCheckoutService({
+      pool: db.pool,
+      venueId: BAR_PRAZA_VENUE_ID,
+      slots,
+      readMenu,
+      now: () => now,
+    });
+    await expect(checkout.place(broken as never, cart())).rejects.toThrow('db down');
+  });
+
+  it('takes the capacity of a slot whose last place went while the order was priced', async () => {
+    let calls = 0;
+    const asap = { starts_at: '2026-11-20T12:30:00.000Z', remaining: 4 };
+    const slots = {
+      free: () => {
+        calls += 1;
+        return Promise.resolve({ date: '2026-11-20', asap, slots: calls === 1 ? [asap] : [] });
+      },
+    };
+    const checkout = createCheckoutService({ pool: db.pool, venueId: BAR_PRAZA_VENUE_ID, slots, readMenu });
+    const error = await refusal(withTransaction(db.pool, (tx) => checkout.place(tx, cart())));
+    expect(error.code).toBe('slot_full');
+  });
+});

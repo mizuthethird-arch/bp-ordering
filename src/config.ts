@@ -7,6 +7,8 @@ export function loadOrderingConfig(source: EnvSource = process.env) {
     {
       VENUE_ID: z.string().min(1),
       VENUE_URL: z.url(),
+      CATALOG_URL: z.url(),
+      ORDERS_PER_IP_PER_HOUR: z.coerce.number().int().min(1).default(20),
       IDENTITY_URL: z.url(),
       SERVICE_CLIENT_SECRET: z.string().min(1),
       VALKEY_URL: z.url(),

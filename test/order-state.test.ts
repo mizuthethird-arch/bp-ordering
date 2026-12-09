@@ -17,8 +17,9 @@ describe('order state machine', () => {
     expect(canMove(from, to)).toBe(true);
   });
 
-  const refused = ALL.flatMap((from) => ALL.map((to) => [from, to]))
-    .filter(([from, to]) => !ALLOWED.some(([a, b]) => a === from && b === to));
+  const refused = ALL.flatMap((from) => ALL.map((to) => [from, to])).filter(
+    ([from, to]) => !ALLOWED.some(([a, b]) => a === from && b === to),
+  );
 
   it.each(refused)('refuses %s → %s', (from, to) => {
     expect(canMove(from, to)).toBe(false);

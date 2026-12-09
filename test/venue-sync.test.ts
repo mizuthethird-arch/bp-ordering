@@ -11,7 +11,7 @@ import {
   type TestDatabase,
 } from '@barpraza/testing';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { consumeVenueEvents } from '../src/consumers/venue.js';
+import { consumeEvents } from '../src/consumers/events.js';
 import { createVenueClient } from '../src/infrastructure/venue-client.js';
 import { findRules } from '../src/infrastructure/venue-rules.repository.js';
 import { venueRules } from './venue-fixtures.js';
@@ -70,7 +70,8 @@ describe('venue client', () => {
 describe('venue events', () => {
   it('refreshes the stored rules when bp-venue announces a change', async () => {
     const onError = vi.fn();
-    const consumer = await consumeVenueEvents({
+    const consumer = await consumeEvents({
+      readDish: () => Promise.resolve(null),
       broker,
       pool: db.pool,
       venueId: BAR_PRAZA_VENUE_ID,
