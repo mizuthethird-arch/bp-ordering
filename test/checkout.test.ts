@@ -11,6 +11,7 @@ import { saveRules } from '../src/infrastructure/venue-rules.repository.js';
 import { PULPO_ENTERA, PULPO_MEDIA, TORTILLA_PINCHO, dish, tortilla } from './catalog-fixtures.js';
 import { venueRules } from './venue-fixtures.js';
 
+const startSaga = vi.fn().mockResolvedValue(undefined);
 let mysql: MysqlHandle;
 let db: TestDatabase;
 let now: Date;
@@ -46,7 +47,7 @@ beforeEach(async () => {
 const service = (): CheckoutService => {
   const clock = () => now;
   const slots = createSlotsService({ pool: db.pool, venueId: BAR_PRAZA_VENUE_ID, readRules: vi.fn(), now: clock });
-  return createCheckoutService({ pool: db.pool, venueId: BAR_PRAZA_VENUE_ID, slots, readMenu, now: clock });
+  return createCheckoutService({ pool: db.pool, venueId: BAR_PRAZA_VENUE_ID, saga: { start: startSaga }, slots, readMenu, now: clock });
 };
 
 const cart = (change: Partial<PlaceInput> = {}): PlaceInput => ({
@@ -149,6 +150,27 @@ describe('quote', () => {
 });
 
 describe('place', () => {
+  it('starts the order saga in the same transaction with the variant lines and pay at pickup', async () => {
+    startSaga.mockClear();
+    const placed = await place();
+    expect(startSaga).toHaveBeenCalledWith(
+      expect.anything(),
+      placed.id,
+      [
+        { variant_id: PULPO_MEDIA, qty: 2 },
+        { variant_id: TORTILLA_PINCHO, qty: 1 },
+      ],
+      'at_pickup',
+    );
+  });
+
+  it('saves nothing when the saga cannot start', async () => {
+    startSaga.mockRejectedValueOnce(new Error('saga down'));
+    await expect(place()).rejects.toThrow('saga down');
+    const [rows] = await db.pool.query<RowDataPacket[]>('SELECT COUNT(*) AS n FROM orders');
+    expect(Number(rows[0]?.['n'])).toBe(0);
+  });
+
   it('saves the order with its lines, a number, a hashed tracking token and order.created', async () => {
     const placed = await place(cart({ customer_email: 'ana@example.test', notes: 'Llamo al llegar', locale: 'gl' }));
     expect(placed).toMatchObject({
@@ -238,6 +260,7 @@ describe('place', () => {
     const checkout = createCheckoutService({
       pool: db.pool,
       venueId: BAR_PRAZA_VENUE_ID,
+      saga: { start: startSaga },
       slots,
       readMenu,
       now: () => now,
@@ -254,7 +277,7 @@ describe('place', () => {
         return Promise.resolve({ date: '2026-11-20', asap, slots: calls === 1 ? [asap] : [] });
       },
     };
-    const checkout = createCheckoutService({ pool: db.pool, venueId: BAR_PRAZA_VENUE_ID, slots, readMenu });
+    const checkout = createCheckoutService({ pool: db.pool, venueId: BAR_PRAZA_VENUE_ID, saga: { start: startSaga }, slots, readMenu });
     const error = await refusal(withTransaction(db.pool, (tx) => checkout.place(tx, cart())));
     expect(error.code).toBe('slot_full');
   });

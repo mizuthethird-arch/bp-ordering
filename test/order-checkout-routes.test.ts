@@ -23,6 +23,7 @@ import { venueRules } from './venue-fixtures.js';
 const broker = { channel: () => Promise.resolve({ close: () => Promise.resolve() }) } as unknown as Broker;
 const now = () => new Date('2026-11-20T12:02:00.000Z');
 
+const startSaga = vi.fn().mockResolvedValue(undefined);
 let mysql: MysqlHandle;
 let db: TestDatabase;
 let jwks: TestJwks;
@@ -69,7 +70,7 @@ const app = () => {
     broker,
     orders: { list: vi.fn() },
     slots,
-    checkout: createCheckoutService({ pool: db.pool, venueId: BAR_PRAZA_VENUE_ID, slots, readMenu: vi.fn(), now }),
+    checkout: createCheckoutService({ pool: db.pool, venueId: BAR_PRAZA_VENUE_ID, saga: { start: startSaga }, slots, readMenu: vi.fn(), now }),
     moves: createOrderMovesService({ pool: db.pool, now }),
     placeLimit: rateLimit(createMemoryStore(), [{ name: 'orders-place-ip', limit, windowMs: 60_000, key: byIp }]),
     auth: createAuth({ jwksUrl: `${jwks.url}/jwks`, issuer: jwks.issuer }),
