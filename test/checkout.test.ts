@@ -175,7 +175,12 @@ describe('place', () => {
 
   it('saves the order with its lines, a number, a hashed tracking token and order.created', async () => {
     const placed = await place(
-      cart({ customer_email: 'ana@example.test', customer_phone: '+34 600 111 222', notes: 'Llamo al llegar', locale: 'gl' }),
+      cart({
+        customer_email: 'ana@example.test',
+        customer_phone: '+34 600 111 222',
+        notes: 'Llamo al llegar',
+        locale: 'gl',
+      }),
     );
     expect(placed).toMatchObject({
       number: '1',
