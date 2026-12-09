@@ -5,9 +5,11 @@ import type { CheckoutService } from './application/checkout.service.js';
 import type { OrderMovesService } from './application/order-moves.service.js';
 import type { OrdersService } from './application/orders.service.js';
 import type { SlotsService } from './application/slots.service.js';
+import type { TrackingService } from './application/tracking.service.js';
 import { registerOrderCheckoutRoutes } from './http/order-checkout.js';
 import { registerOrderRoutes } from './http/orders.js';
 import { registerPickupSlotRoutes } from './http/pickup-slots.js';
+import { registerTrackingRoutes, type StreamOptions } from './http/tracking.js';
 
 export interface AppDeps {
   serviceName: string;
@@ -18,8 +20,12 @@ export interface AppDeps {
   slots: SlotsService;
   checkout: CheckoutService;
   moves: OrderMovesService;
+  tracking: TrackingService;
+  stream: StreamOptions;
   placeLimit: RequestHandler;
-  auth: Pick<ReturnType<typeof createAuth>, 'requireStaff'>;
+  auth: Pick<ReturnType<typeof createAuth>, 'requireStaff' | 'requireCustomer'>;
+  staffCookie: string;
+  customerCookie: string;
 }
 
 /** Builds bp-ordering: the health routes of service-kit and the order routes. */
@@ -31,6 +37,7 @@ export function buildApp(deps: AppDeps): Express {
     pingBroker: () => pingBroker(deps.broker),
     routes: (app) => {
       registerOrderRoutes(app, deps.orders, deps.auth);
+      registerTrackingRoutes(app, deps);
       registerOrderCheckoutRoutes(app, deps);
       registerPickupSlotRoutes(app, deps.slots);
     },

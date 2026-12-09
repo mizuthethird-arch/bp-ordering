@@ -42,6 +42,10 @@ const app = () =>
     slots,
     checkout: { quote: vi.fn(), place: vi.fn() },
     moves: { byToken: vi.fn(), forStaff: vi.fn(), move: vi.fn(), cancel: vi.fn() },
+    tracking: { currentStatus: vi.fn(), changesAfter: vi.fn(), timeline: vi.fn(), myOrders: vi.fn(), repeat: vi.fn() },
+    stream: { pollMs: 100, heartbeatMs: 25_000, maxPerIp: 5 },
+    staffCookie: 'bp_staff',
+    customerCookie: 'bp_customer',
     placeLimit: (_req, _res, next) => next(),
     auth: createAuth({ jwksUrl: `${jwks.url}/jwks`, issuer: jwks.issuer }),
   });

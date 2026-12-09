@@ -61,7 +61,7 @@ export interface PlacedOrder {
 export interface CheckoutService {
   quote(input: QuoteInput): Promise<OrderQuote>;
   /** Places the order inside the caller's transaction, so the idempotency key is saved with it. */
-  place(tx: PoolConnection, input: PlaceInput): Promise<PlacedOrder>;
+  place(tx: PoolConnection, input: PlaceInput, customerId?: string | null): Promise<PlacedOrder>;
 }
 
 export interface CheckoutDeps {
@@ -162,7 +162,7 @@ export function createCheckoutService(deps: CheckoutDeps): CheckoutService {
   return {
     quote,
 
-    async place(tx, input) {
+    async place(tx, input, customerId = null) {
       const priced = await quote(input);
       const placedAt = now();
       const date = businessDate(placedAt);
@@ -180,8 +180,8 @@ export function createCheckoutService(deps: CheckoutDeps): CheckoutService {
       await tx.query(
         `INSERT INTO orders
            (id, venue_id, number, business_date, channel, status, customer_name, customer_email, locale,
-            pickup_at, is_asap, notes, subtotal_cents, total_cents, tracking_token_hash, placed_at)
-         VALUES (?, ?, ?, ?, 'app', 'new', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            pickup_at, is_asap, notes, subtotal_cents, total_cents, tracking_token_hash, placed_at, customer_id)
+         VALUES (?, ?, ?, ?, 'app', 'new', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           id,
           venueId,
@@ -197,6 +197,7 @@ export function createCheckoutService(deps: CheckoutDeps): CheckoutService {
           priced.total_cents,
           hashToken(token),
           placedAt,
+          customerId,
         ],
       );
       await tx.query('INSERT INTO order_items (id, order_id, variant_id, name, price_cents, qty, note) VALUES ?', [
@@ -226,7 +227,7 @@ export function createCheckoutService(deps: CheckoutDeps): CheckoutService {
         total_cents: priced.total_cents,
         pickup_at: priced.pickup_at,
         customer_email: input.customer_email ?? null,
-        customer_id: null,
+        customer_id: customerId,
         locale: input.locale ?? 'es',
       });
       return {

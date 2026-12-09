@@ -15,6 +15,7 @@ import { buildApp } from '../src/app.js';
 import { createCheckoutService } from '../src/application/checkout.service.js';
 import { createOrderMovesService } from '../src/application/order-moves.service.js';
 import { createSlotsService } from '../src/application/slots.service.js';
+import { createTrackingService } from '../src/application/tracking.service.js';
 import { saveMenu } from '../src/infrastructure/catalog-variants.repository.js';
 import { saveRules } from '../src/infrastructure/venue-rules.repository.js';
 import { PULPO_MEDIA, TORTILLA_PINCHO, dish, tortilla } from './catalog-fixtures.js';
@@ -79,6 +80,10 @@ const app = () => {
       now,
     }),
     moves: createOrderMovesService({ pool: db.pool, now }),
+    tracking: createTrackingService({ pool: db.pool }),
+    stream: { pollMs: 100, heartbeatMs: 25_000, maxPerIp: 5 },
+    staffCookie: 'bp_staff',
+    customerCookie: 'bp_customer',
     placeLimit: rateLimit(createMemoryStore(), [{ name: 'orders-place-ip', limit, windowMs: 60_000, key: byIp }]),
     auth: createAuth({ jwksUrl: `${jwks.url}/jwks`, issuer: jwks.issuer }),
   });

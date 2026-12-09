@@ -15,11 +15,19 @@ export interface OrderDetail {
   items: QuoteLine[];
 }
 
+/** The staff and device names to keep with a change, as they are at that moment. */
+export interface ActorNames {
+  staffName: string | null;
+  deviceName: string | null;
+}
+
+const NO_NAMES: ActorNames = { staffName: null, deviceName: null };
+
 export interface OrderMovesService {
   byToken(orderId: string, token: string): Promise<OrderDetail>;
   forStaff(orderId: string, venueId: string): Promise<OrderDetail>;
-  move(orderId: string, to: string, staff: StaffIdentity): Promise<OrderDetail>;
-  cancel(orderId: string, reason: string, staff: StaffIdentity): Promise<OrderDetail>;
+  move(orderId: string, to: string, staff: StaffIdentity, names?: ActorNames): Promise<OrderDetail>;
+  cancel(orderId: string, reason: string, staff: StaffIdentity, names?: ActorNames): Promise<OrderDetail>;
 }
 
 const STAMP: Record<string, string> = { ready: 'ready_at', collected: 'collected_at', cancelled: 'cancelled_at' };
@@ -70,6 +78,7 @@ export function createOrderMovesService(deps: { pool: DbPool; now?: () => Date }
     to: string,
     staff: StaffIdentity,
     reason: string | null,
+    names: ActorNames,
   ): Promise<OrderDetail> {
     return withTransaction(pool, async (tx) => {
       const [rows] = await tx.query<RowDataPacket[]>(
@@ -90,9 +99,10 @@ export function createOrderMovesService(deps: { pool: DbPool; now?: () => Date }
         [to, ...(stamp ? [at] : []), ...(reason === null ? [] : [reason, staff.userId]), orderId],
       );
       await tx.query(
-        `INSERT INTO order_events (order_id, type, from_status, to_status, actor_kind, staff_id, created_at)
-         VALUES (?, 'status_changed', ?, ?, 'staff', ?, ?)`,
-        [orderId, from, to, staff.userId, at],
+        `INSERT INTO order_events
+           (order_id, type, from_status, to_status, actor_kind, staff_id, staff_name, device_name, created_at)
+         VALUES (?, 'status_changed', ?, ?, 'staff', ?, ?, ?, ?)`,
+        [orderId, from, to, staff.userId, names.staffName, names.deviceName, at],
       );
       const outbox = createOutbox({ producer: 'ordering', venueId: staff.venueId });
       if (to === 'cancelled') {
@@ -119,7 +129,7 @@ export function createOrderMovesService(deps: { pool: DbPool; now?: () => Date }
   return {
     byToken: (orderId, token) => detail(pool, 'id = ? AND tracking_token_hash = ?', [orderId, hashToken(token)]),
     forStaff: (orderId, venueId) => detail(pool, 'id = ? AND venue_id = ?', [orderId, venueId]),
-    move: (orderId, to, staff) => change(orderId, to, staff, null),
-    cancel: (orderId, reason, staff) => change(orderId, 'cancelled', staff, reason),
+    move: (orderId, to, staff, names = NO_NAMES) => change(orderId, to, staff, null, names),
+    cancel: (orderId, reason, staff, names = NO_NAMES) => change(orderId, 'cancelled', staff, reason, names),
   };
 }
