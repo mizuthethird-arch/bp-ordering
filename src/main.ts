@@ -17,6 +17,7 @@ import { createOrderSaga } from './application/order-saga.js';
 import { createOrderMovesService } from './application/order-moves.service.js';
 import { createOrdersService } from './application/orders.service.js';
 import { createSlotsService } from './application/slots.service.js';
+import { createTicketsService } from './application/tickets.service.js';
 import { createTrackingService } from './application/tracking.service.js';
 import { loadOrderingConfig } from './config.js';
 import { consumeEvents } from './consumers/events.js';
@@ -66,6 +67,7 @@ const app = buildApp({
   checkout: createCheckoutService({ pool, venueId: config.VENUE_ID, saga, slots, readMenu: catalog.readMenu }),
   moves: createOrderMovesService({ pool }),
   tracking: createTrackingService({ pool }),
+  tickets: createTicketsService({ pool, readMenu: catalog.readMenu }),
   stream: { pollMs: config.STREAM_POLL_MS, heartbeatMs: 25_000, maxPerIp: config.STREAMS_PER_IP },
   placeLimit,
   auth,
