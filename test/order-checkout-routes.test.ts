@@ -157,6 +157,8 @@ describe('POST /api/v1/orders', () => {
   it.each([
     { ...order, customer_name: ' ' },
     { ...order, customer_name: 'a'.repeat(81) },
+    { ...order, customer_phone: '12ab' },
+    { ...order, customer_phone: '1'.repeat(21) },
     { ...order, customer_email: 'not-an-email' },
     { ...order, locale: 'en' },
   ])('answers 400 validation_error to a bad customer field and stores no key', async (body) => {
