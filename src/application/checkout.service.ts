@@ -26,6 +26,7 @@ export interface QuoteInput {
 export interface PlaceInput extends QuoteInput {
   customer_name: string;
   customer_email?: string | undefined;
+  customer_phone?: string | undefined;
   notes?: string | undefined;
   locale?: 'es' | 'gl' | undefined;
 }
@@ -220,6 +221,9 @@ export function createCheckoutService(deps: CheckoutDeps): CheckoutService {
         customer_email: input.customer_email ?? null,
         customer_id: customerId,
         locale: input.locale ?? 'es',
+        customer_name: input.customer_name,
+        customer_phone: input.customer_phone ?? null,
+        items: priced.items.map((item) => ({ variant_id: item.variant_id, name: item.name, qty: item.qty })),
       });
       return {
         id,

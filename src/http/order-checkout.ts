@@ -28,6 +28,10 @@ const quoteSchema = z.strictObject({
 const placeSchema = quoteSchema.extend({
   customer_name: z.string().trim().min(1).max(80),
   customer_email: z.email().max(254).optional(),
+  customer_phone: z
+    .string()
+    .regex(/^\+?[0-9 ]{9,20}$/)
+    .optional(),
   notes: z.string().trim().min(1).max(280).optional(),
   locale: z.enum(['es', 'gl']).optional(),
 });
