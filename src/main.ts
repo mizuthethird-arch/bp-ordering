@@ -15,6 +15,7 @@ import { buildApp } from './app.js';
 import { createCheckoutService } from './application/checkout.service.js';
 import { createOrderSaga } from './application/order-saga.js';
 import { createOrderMovesService } from './application/order-moves.service.js';
+import { createConsoleBoardService } from './application/console-board.service.js';
 import { createOrdersService } from './application/orders.service.js';
 import { createSlotsService } from './application/slots.service.js';
 import { createTicketsService } from './application/tickets.service.js';
@@ -63,6 +64,7 @@ const app = buildApp({
   logger,
   broker,
   orders: createOrdersService({ pool }),
+  consoleBoard: createConsoleBoardService({ pool }),
   slots,
   checkout: createCheckoutService({ pool, venueId: config.VENUE_ID, saga, slots, readMenu: catalog.readMenu }),
   moves: createOrderMovesService({ pool }),
