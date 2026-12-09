@@ -13,11 +13,15 @@ import {
 import { Redis } from 'ioredis';
 import { buildApp } from './app.js';
 import { createCheckoutService } from './application/checkout.service.js';
+import { createOrderSaga } from './application/order-saga.js';
 import { createOrderMovesService } from './application/order-moves.service.js';
 import { createOrdersService } from './application/orders.service.js';
 import { createSlotsService } from './application/slots.service.js';
 import { loadOrderingConfig } from './config.js';
 import { consumeEvents } from './consumers/events.js';
+import { consumeSagaReplies } from './consumers/saga-replies.js';
+import { payAtPickup } from './infrastructure/payment-adapters.js';
+import { stockFor } from './infrastructure/stock-adapters.js';
 import { createCatalogClient } from './infrastructure/catalog-client.js';
 import { createVenueClient } from './infrastructure/venue-client.js';
 
@@ -40,6 +44,12 @@ const auth = createAuth({
 const readRules = createVenueClient({ venueUrl: config.VENUE_URL, getServiceToken: auth.getServiceToken });
 const catalog = createCatalogClient({ catalogUrl: config.CATALOG_URL });
 const slots = createSlotsService({ pool, venueId: config.VENUE_ID, readRules });
+const saga = createOrderSaga({
+  pool,
+  venueId: config.VENUE_ID,
+  stock: stockFor(config.INVENTORY_RESERVE, config.VENUE_ID),
+  payment: payAtPickup,
+});
 const placeLimit = rateLimit(createValkeyStore(valkey), [
   { name: 'orders-place-ip', limit: config.ORDERS_PER_IP_PER_HOUR, windowMs: 3_600_000, key: byIp },
 ]);
@@ -51,7 +61,7 @@ const app = buildApp({
   broker,
   orders: createOrdersService({ pool }),
   slots,
-  checkout: createCheckoutService({ pool, venueId: config.VENUE_ID, slots, readMenu: catalog.readMenu }),
+  checkout: createCheckoutService({ pool, venueId: config.VENUE_ID, saga, slots, readMenu: catalog.readMenu }),
   moves: createOrderMovesService({ pool }),
   placeLimit,
   auth,
@@ -69,9 +79,23 @@ const events = await consumeEvents({
   readDish: catalog.readDish,
   onError: (error) => logger.error({ err: error }, 'venue event failed'),
 });
+const sagaReplies = await consumeSagaReplies({
+  broker,
+  pool,
+  saga,
+  onError: (error) => logger.error({ err: error }, 'saga reply failed'),
+});
+const sweeper = saga.startSweeper(config.SAGA_SWEEP_MS, (error) => logger.error({ err: error }, 'saga sweep failed'));
 listenForShutdown({
   server,
   pool,
   logger,
-  consumers: [events, relay, { stop: () => broker.close() }, { stop: async () => valkey.disconnect() }],
+  consumers: [
+    sweeper,
+    sagaReplies,
+    events,
+    relay,
+    { stop: () => broker.close() },
+    { stop: async () => valkey.disconnect() },
+  ],
 });

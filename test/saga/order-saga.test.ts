@@ -51,7 +51,8 @@ beforeEach(async () => {
   paid = true;
 });
 
-const saga = (): OrderSaga => createOrderSaga({ pool: db.pool, venueId: BAR_PRAZA_VENUE_ID, stock, payment, now: () => now });
+const saga = (): OrderSaga =>
+  createOrderSaga({ pool: db.pool, venueId: BAR_PRAZA_VENUE_ID, stock, payment, now: () => now });
 
 /** An order in status new holding one place of its pickup slot, as POST /orders leaves it. */
 async function placedOrder(): Promise<string> {
@@ -70,7 +71,7 @@ async function placedOrder(): Promise<string> {
   return id;
 }
 
-const start = (orderId: string) => withTransaction(db.pool, (tx) => saga().start(tx, orderId, LINES, 'at_pickup'));
+const start = (orderId: string) => withTransaction(db.pool, (tx) => saga().start(tx, orderId, LINES));
 const reply = (orderId: string, ok: boolean) =>
   withTransaction(db.pool, (tx) => saga().onStockReply(tx, { order_id: orderId, ok, missing: ok ? [] : ['var-1'] }));
 
@@ -80,7 +81,9 @@ async function sagaRow(orderId: string): Promise<RowDataPacket | undefined> {
 }
 
 async function order(orderId: string): Promise<RowDataPacket> {
-  const [rows] = await db.pool.query<RowDataPacket[]>('SELECT status, cancel_reason FROM orders WHERE id = ?', [orderId]);
+  const [rows] = await db.pool.query<RowDataPacket[]>('SELECT status, cancel_reason FROM orders WHERE id = ?', [
+    orderId,
+  ]);
   return rows[0] as RowDataPacket;
 }
 

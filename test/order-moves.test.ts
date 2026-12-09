@@ -43,7 +43,14 @@ beforeEach(async () => {
   await saveRules(db.pool, BAR_PRAZA_VENUE_ID, venueRules());
   await saveMenu(db.pool, [dish()]);
   const slots = createSlotsService({ pool: db.pool, venueId: BAR_PRAZA_VENUE_ID, readRules: vi.fn(), now });
-  const checkout = createCheckoutService({ pool: db.pool, venueId: BAR_PRAZA_VENUE_ID, saga: { start: startSaga }, slots, readMenu: vi.fn(), now });
+  const checkout = createCheckoutService({
+    pool: db.pool,
+    venueId: BAR_PRAZA_VENUE_ID,
+    saga: { start: startSaga },
+    slots,
+    readMenu: vi.fn(),
+    now,
+  });
   placed = await withTransaction(db.pool, (tx) =>
     checkout.place(tx, { items: [{ variant_id: PULPO_MEDIA, qty: 2 }], pickup: 'asap', customer_name: 'Ana' }),
   );

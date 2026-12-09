@@ -47,7 +47,14 @@ beforeEach(async () => {
 const service = (): CheckoutService => {
   const clock = () => now;
   const slots = createSlotsService({ pool: db.pool, venueId: BAR_PRAZA_VENUE_ID, readRules: vi.fn(), now: clock });
-  return createCheckoutService({ pool: db.pool, venueId: BAR_PRAZA_VENUE_ID, saga: { start: startSaga }, slots, readMenu, now: clock });
+  return createCheckoutService({
+    pool: db.pool,
+    venueId: BAR_PRAZA_VENUE_ID,
+    saga: { start: startSaga },
+    slots,
+    readMenu,
+    now: clock,
+  });
 };
 
 const cart = (change: Partial<PlaceInput> = {}): PlaceInput => ({
@@ -150,18 +157,13 @@ describe('quote', () => {
 });
 
 describe('place', () => {
-  it('starts the order saga in the same transaction with the variant lines and pay at pickup', async () => {
+  it('starts the order saga in the same transaction with the variant lines', async () => {
     startSaga.mockClear();
     const placed = await place();
-    expect(startSaga).toHaveBeenCalledWith(
-      expect.anything(),
-      placed.id,
-      [
-        { variant_id: PULPO_MEDIA, qty: 2 },
-        { variant_id: TORTILLA_PINCHO, qty: 1 },
-      ],
-      'at_pickup',
-    );
+    expect(startSaga).toHaveBeenCalledWith(expect.anything(), placed.id, [
+      { variant_id: PULPO_MEDIA, qty: 2 },
+      { variant_id: TORTILLA_PINCHO, qty: 1 },
+    ]);
   });
 
   it('saves nothing when the saga cannot start', async () => {
@@ -277,7 +279,13 @@ describe('place', () => {
         return Promise.resolve({ date: '2026-11-20', asap, slots: calls === 1 ? [asap] : [] });
       },
     };
-    const checkout = createCheckoutService({ pool: db.pool, venueId: BAR_PRAZA_VENUE_ID, saga: { start: startSaga }, slots, readMenu });
+    const checkout = createCheckoutService({
+      pool: db.pool,
+      venueId: BAR_PRAZA_VENUE_ID,
+      saga: { start: startSaga },
+      slots,
+      readMenu,
+    });
     const error = await refusal(withTransaction(db.pool, (tx) => checkout.place(tx, cart())));
     expect(error.code).toBe('slot_full');
   });

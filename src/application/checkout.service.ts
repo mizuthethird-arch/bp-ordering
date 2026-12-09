@@ -5,6 +5,7 @@ import { businessDate } from '../domain/business-clock.js';
 import { OrderError } from '../domain/order-state.js';
 import type { CatalogDish } from '../infrastructure/catalog-client.js';
 import { findVariants, hasVariants, saveMenu } from '../infrastructure/catalog-variants.repository.js';
+import type { OrderSaga } from './order-saga.js';
 import type { SlotsService } from './slots.service.js';
 
 const CHECK_VIOLATION = 3819;
@@ -66,6 +67,7 @@ export interface CheckoutService {
 export interface CheckoutDeps {
   pool: DbPool;
   venueId: string;
+  saga: Pick<OrderSaga, 'start'>;
   slots: Pick<SlotsService, 'free'>;
   readMenu: () => Promise<CatalogDish[]>;
   now?: () => Date;
@@ -208,6 +210,11 @@ export function createCheckoutService(deps: CheckoutDeps): CheckoutService {
           item.note,
         ]),
       ]);
+      await deps.saga.start(
+        tx,
+        id,
+        priced.items.map((item) => ({ variant_id: item.variant_id, qty: item.qty })),
+      );
       await tx.query(
         "INSERT INTO order_events (order_id, type, to_status, actor_kind) VALUES (?, 'created', 'new', 'customer')",
         [id],
