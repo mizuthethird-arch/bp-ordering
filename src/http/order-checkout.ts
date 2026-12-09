@@ -43,7 +43,7 @@ function parse<T>(schema: z.ZodType<T>, body: unknown): T {
 }
 
 /** Sends the refusals of ordering (409 product_unavailable, slot_full, invalid_transition, 404) as the contract says. */
-const orderErrors: ErrorRequestHandler = (error, _req, res, next) => {
+export const orderErrors: ErrorRequestHandler = (error, _req, res, next) => {
   if (!(error instanceof OrderError)) {
     next(error);
     return;

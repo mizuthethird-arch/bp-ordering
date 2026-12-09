@@ -68,6 +68,16 @@ async function detail(db: Db, where: string, params: string[]): Promise<OrderDet
   };
 }
 
+/** A ticket with lines in the kitchen, neither served nor voided, cannot be closed. */
+async function refusePendingLines(tx: PoolConnection, orderId: string): Promise<void> {
+  const [rows] = await tx.query<RowDataPacket[]>(
+    `SELECT 1 FROM order_items
+      WHERE order_id = ? AND sent_at IS NOT NULL AND served_at IS NULL AND voided_at IS NULL LIMIT 1`,
+    [orderId],
+  );
+  if (rows.length > 0) throw new OrderError(409, 'lines_pending', 'Some lines are still in the kitchen');
+}
+
 /** Reads one order and moves it through the state machine, one outbox event per change. */
 export function createOrderMovesService(deps: { pool: DbPool; now?: () => Date }): OrderMovesService {
   const { pool } = deps;
@@ -91,6 +101,7 @@ export function createOrderMovesService(deps: { pool: DbPool; now?: () => Date }
       if (!canMove(from, to)) {
         throw new OrderError(409, 'invalid_transition', `Cannot move the order from ${from} to ${to}`, { from, to });
       }
+      if (to === 'paid') await refusePendingLines(tx, orderId);
       const at = now();
       const stamp = STAMP[to];
       await tx.query(

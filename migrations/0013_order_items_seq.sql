@@ -1,0 +1,3 @@
+ALTER TABLE order_items
+  ADD COLUMN seq BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  ADD UNIQUE KEY uq_order_items_seq (seq);

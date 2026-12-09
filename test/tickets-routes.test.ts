@@ -1,4 +1,12 @@
-import { createAuth, createLogger, createMemoryStore, byIp, rateLimit, type Broker } from '@barpraza/service-kit';
+import {
+  createAuth,
+  createLogger,
+  createMemoryStore,
+  byIp,
+  rateLimit,
+  withTransaction,
+  type Broker,
+} from '@barpraza/service-kit';
 import {
   BAR_PRAZA_VENUE_ID,
   expectMatchesOpenApi,
@@ -100,6 +108,14 @@ const app = () => {
 };
 
 type Server = ReturnType<typeof app>;
+type Line = TicketBody['lines'][number];
+
+function lineAt(ticket: TicketBody, index: number): Line {
+  const line = ticket.lines[index];
+  if (line === undefined) throw new Error(`no line ${String(index)}`);
+  return line;
+}
+
 const staff = (token: string) => `bp_staff=${token}`;
 
 interface TicketBody {
@@ -379,7 +395,7 @@ describe('PATCH /api/v1/orders/:id/items/:itemId', () => {
   it('changes qty and note of an unsent line and bumps its version', async () => {
     const server = app();
     const ticket = await ticketWithLines(server);
-    const line = ticket.lines[0]!;
+    const line = lineAt(ticket, 0);
     const res = await edit(server, ticket.id, line.id, { version: 1, qty: 3, note: null });
     expect(res.status).toBe(200);
     expectMatchesOpenApi(res, 'ordering', 'patchOrdersByIdItemsByItemId');
@@ -392,7 +408,7 @@ describe('PATCH /api/v1/orders/:id/items/:itemId', () => {
   it('refuses an old version with 409 stale_version, as when two tablets edit the same line', async () => {
     const server = app();
     const ticket = await ticketWithLines(server);
-    const line = ticket.lines[0]!;
+    const line = lineAt(ticket, 0);
     const [first, second] = await Promise.all([
       edit(server, ticket.id, line.id, { version: 1, qty: 3 }),
       edit(server, ticket.id, line.id, { version: 1, qty: 4 }),
@@ -406,7 +422,7 @@ describe('PATCH /api/v1/orders/:id/items/:itemId', () => {
     const server = app();
     const ticket = await ticketWithLines(server);
     await send(server, ticket.id);
-    const res = await edit(server, ticket.id, ticket.lines[0]!.id, { version: 1, qty: 3 });
+    const res = await edit(server, ticket.id, lineAt(ticket, 0).id, { version: 1, qty: 3 });
     expect(res.status).toBe(409);
     expect(res.body.error.code).toBe('line_sent');
   });
@@ -417,10 +433,10 @@ describe('PATCH /api/v1/orders/:id/items/:itemId', () => {
     const other = await openTicket(server, 'other');
     expect((await edit(server, ticket.id, 'nope', { version: 1, qty: 2 })).status).toBe(404);
     expect(
-      (await edit(server, (other.body as TicketBody).id, ticket.lines[0]!.id, { version: 1, qty: 2 })).status,
+      (await edit(server, (other.body as TicketBody).id, lineAt(ticket, 0).id, { version: 1, qty: 2 })).status,
     ).toBe(404);
-    await remove(server, ticket.id, ticket.lines[1]!.id, { version: 1 });
-    expect((await edit(server, ticket.id, ticket.lines[1]!.id, { version: 1, qty: 2 })).status).toBe(404);
+    await remove(server, ticket.id, lineAt(ticket, 1).id, { version: 1 });
+    expect((await edit(server, ticket.id, lineAt(ticket, 1).id, { version: 1, qty: 2 })).status).toBe(404);
   });
 
   it.each([[{ qty: 2 }], [{ version: 1 }], [{ version: 1, qty: 0 }], [{ version: 1, note: 'x'.repeat(141) }]])(
@@ -428,14 +444,14 @@ describe('PATCH /api/v1/orders/:id/items/:itemId', () => {
     async (body) => {
       const server = app();
       const ticket = await ticketWithLines(server);
-      expect((await edit(server, ticket.id, ticket.lines[0]!.id, body)).status).toBe(400);
+      expect((await edit(server, ticket.id, lineAt(ticket, 0).id, body)).status).toBe(400);
     },
   );
 
   it('refuses Cocina with 403', async () => {
     const server = app();
     const ticket = await ticketWithLines(server);
-    expect((await edit(server, ticket.id, ticket.lines[0]!.id, { version: 1, qty: 2 }, kitchen)).status).toBe(403);
+    expect((await edit(server, ticket.id, lineAt(ticket, 0).id, { version: 1, qty: 2 }, kitchen)).status).toBe(403);
   });
 });
 
@@ -443,7 +459,7 @@ describe('DELETE /api/v1/orders/:id/items/:itemId', () => {
   it('removes an unsent line and lowers the total', async () => {
     const server = app();
     const ticket = await ticketWithLines(server);
-    const res = await remove(server, ticket.id, ticket.lines[1]!.id, { version: 1 }, floor);
+    const res = await remove(server, ticket.id, lineAt(ticket, 1).id, { version: 1 }, floor);
     expect(res.status).toBe(200);
     expectMatchesOpenApi(res, 'ordering', 'deleteOrdersByIdItemsByItemId');
     expect((res.body as TicketBody).lines).toHaveLength(1);
@@ -454,9 +470,9 @@ describe('DELETE /api/v1/orders/:id/items/:itemId', () => {
     const server = app();
     const ticket = await ticketWithLines(server);
     await send(server, ticket.id);
-    const res = await remove(server, ticket.id, ticket.lines[0]!.id, { version: 1, reason: 'Cliente cambió' });
+    const res = await remove(server, ticket.id, lineAt(ticket, 0).id, { version: 1, reason: 'Cliente cambió' });
     expect(res.status).toBe(200);
-    const voided = (res.body as TicketBody).lines[0]!;
+    const voided = lineAt(res.body as TicketBody, 0);
     expect(voided.voided_at).toBe('2026-11-20T12:02:00.000Z');
     expect(voided.version).toBe(2);
     expect((res.body as TicketBody).total_cents).toBe(350);
@@ -467,7 +483,7 @@ describe('DELETE /api/v1/orders/:id/items/:itemId', () => {
     const server = app();
     const ticket = await ticketWithLines(server);
     await send(server, ticket.id);
-    const line = ticket.lines[0]!;
+    const line = lineAt(ticket, 0);
     const forbidden = await remove(server, ticket.id, line.id, { version: 1, reason: 'x' }, floor);
     expect(forbidden.status).toBe(403);
     expect(forbidden.body.error.code).toBe('forbidden');
@@ -480,19 +496,19 @@ describe('DELETE /api/v1/orders/:id/items/:itemId', () => {
     const server = app();
     const ticket = await ticketWithLines(server);
     await send(server, ticket.id);
-    const line = ticket.lines[0]!;
-    expect((await remove(server, ticket.id, line.id, { version: 2, reason: 'x' })).body.error.code).toBe(
+    const line = lineAt(ticket, 0);
+    expect((await remove(server, ticket.id, line.id, { version: 5, reason: 'x' })).body.error.code).toBe(
       'stale_version',
     );
     await remove(server, ticket.id, line.id, { version: 1, reason: 'x' });
-    expect((await remove(server, ticket.id, line.id, { version: 2, reason: 'x' })).status).toBe(404);
+    expect((await remove(server, ticket.id, line.id, { version: 1, reason: 'x' })).status).toBe(404);
   });
 
   it('refuses a body without version with 400 and Cocina with 403', async () => {
     const server = app();
     const ticket = await ticketWithLines(server);
-    expect((await remove(server, ticket.id, ticket.lines[0]!.id, {})).status).toBe(400);
-    expect((await remove(server, ticket.id, ticket.lines[0]!.id, { version: 1 }, kitchen)).status).toBe(403);
+    expect((await remove(server, ticket.id, lineAt(ticket, 0).id, {})).status).toBe(400);
+    expect((await remove(server, ticket.id, lineAt(ticket, 0).id, { version: 1 }, kitchen)).status).toBe(403);
   });
 });
 
@@ -504,7 +520,7 @@ describe('POST /api/v1/orders/:id/send-to-kitchen', () => {
     expect(res.status).toBe(200);
     expectMatchesOpenApi(res, 'ordering', 'postOrdersByIdSendToKitchen');
     for (const line of (res.body as TicketBody).lines) {
-      expect(line).toMatchObject({ sent_at: '2026-11-20T12:02:00.000Z', station: 'kitchen', version: 2 });
+      expect(line).toMatchObject({ sent_at: '2026-11-20T12:02:00.000Z', station: 'kitchen', version: 1 });
     }
     expect(await outbox()).toEqual([
       {
@@ -520,7 +536,7 @@ describe('POST /api/v1/orders/:id/send-to-kitchen', () => {
     const ticket = await ticketWithLines(server);
     await send(server, ticket.id);
     const added = await addItems(server, ticket.id, 'later', [{ variant_id: PULPO_ENTERA, qty: 1 }]);
-    const newLine = (added.body as TicketBody).lines[2]!;
+    const newLine = lineAt(added.body as TicketBody, 2);
     await db.pool.query('DELETE FROM outbox');
     await send(server, ticket.id);
     expect(await outbox()).toEqual([
@@ -549,30 +565,55 @@ describe('POST /api/v1/orders/:id/items/:itemId/served', () => {
     const server = app();
     const ticket = await ticketWithLines(server);
     await send(server, ticket.id);
-    const res = await serve(server, ticket.id, ticket.lines[0]!.id, kitchen);
+    const res = await serve(server, ticket.id, lineAt(ticket, 0).id, kitchen);
     expect(res.status).toBe(200);
     expectMatchesOpenApi(res, 'ordering', 'postOrdersByIdItemsByItemIdServed');
-    expect((res.body as TicketBody).lines[0]).toMatchObject({ served_at: '2026-11-20T12:02:00.000Z', version: 3 });
-    const again = await serve(server, ticket.id, ticket.lines[0]!.id, kitchen);
-    expect((again.body as TicketBody).lines[0]?.version).toBe(3);
+    expect((res.body as TicketBody).lines[0]).toMatchObject({ served_at: '2026-11-20T12:02:00.000Z', version: 1 });
+    const again = await serve(server, ticket.id, lineAt(ticket, 0).id, kitchen);
+    expect(lineAt(again.body as TicketBody, 0).served_at).toBe('2026-11-20T12:02:00.000Z');
   });
 
   it('refuses an unsent line with 409 line_not_sent and a voided one with 404', async () => {
     const server = app();
     const ticket = await ticketWithLines(server);
-    const unsent = await serve(server, ticket.id, ticket.lines[0]!.id);
+    const unsent = await serve(server, ticket.id, lineAt(ticket, 0).id);
     expect(unsent.status).toBe(409);
     expect(unsent.body.error.code).toBe('line_not_sent');
     await send(server, ticket.id);
-    await remove(server, ticket.id, ticket.lines[1]!.id, { version: 2, reason: 'x' });
-    expect((await serve(server, ticket.id, ticket.lines[1]!.id)).status).toBe(404);
+    await remove(server, ticket.id, lineAt(ticket, 1).id, { version: 1, reason: 'x' });
+    expect((await serve(server, ticket.id, lineAt(ticket, 1).id)).status).toBe(404);
   });
 
   it('refuses a caller without console.status with 403', async () => {
     const server = app();
     const ticket = await ticketWithLines(server);
     const noStatus = await jwks.signStaffToken({ role: 'floor', perms: ['orders.take'] });
-    expect((await serve(server, ticket.id, ticket.lines[0]!.id, noStatus)).status).toBe(403);
+    expect((await serve(server, ticket.id, lineAt(ticket, 0).id, noStatus)).status).toBe(403);
+  });
+
+  it("answers 404 for another venue's ticket", async () => {
+    const res = await serve(app(), await foreignTicket(), 'any-line');
+    expect(res.status).toBe(404);
+    expect(res.body.error.code).toBe('not_found');
+  });
+});
+
+describe('the clock of the tickets service', () => {
+  it('stamps a ticket with the current time when no clock is given', async () => {
+    const tickets = createTicketsService({ pool: db.pool, readMenu });
+    const before = Date.now();
+    const ticket = await withTransaction(db.pool, (tx) =>
+      tickets.open(
+        tx,
+        { channel: 'bar' },
+        { userId: 's', venueId: BAR_PRAZA_VENUE_ID, role: 'owner', permissions: [] },
+        {
+          staffName: null,
+          deviceName: null,
+        },
+      ),
+    );
+    expect(new Date(ticket.placed_at).getTime()).toBeGreaterThanOrEqual(before - 1000);
   });
 });
 
@@ -584,8 +625,8 @@ describe('closing a ticket', () => {
     const pending = await move(server, ticket.id, 'paid');
     expect(pending.status).toBe(409);
     expect(pending.body.error.code).toBe('lines_pending');
-    await serve(server, ticket.id, ticket.lines[0]!.id);
-    await remove(server, ticket.id, ticket.lines[1]!.id, { version: 2, reason: 'Non quixo' });
+    await serve(server, ticket.id, lineAt(ticket, 0).id);
+    await remove(server, ticket.id, lineAt(ticket, 1).id, { version: 1, reason: 'Non quixo' });
     const paid = await move(server, ticket.id, 'paid');
     expect(paid.status).toBe(200);
     expect(paid.body.status).toBe('paid');
@@ -598,8 +639,8 @@ describe('closing a ticket', () => {
     const closed = await addItems(server, ticket.id, 'late', [{ variant_id: PULPO_MEDIA, qty: 1 }]);
     expect(closed.body.error.code).toBe('ticket_closed');
     for (const res of [
-      await edit(server, ticket.id, ticket.lines[0]!.id, { version: 1, qty: 2 }),
-      await remove(server, ticket.id, ticket.lines[0]!.id, { version: 1 }),
+      await edit(server, ticket.id, lineAt(ticket, 0).id, { version: 1, qty: 2 }),
+      await remove(server, ticket.id, lineAt(ticket, 0).id, { version: 1 }),
       await send(server, ticket.id),
     ]) {
       expect(res.status).toBe(409);

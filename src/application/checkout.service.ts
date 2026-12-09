@@ -1,9 +1,10 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { createOutbox, type DbPool } from '@barpraza/service-kit';
-import type { PoolConnection, ResultSetHeader, RowDataPacket } from 'mysql2/promise';
+import type { PoolConnection, RowDataPacket } from 'mysql2/promise';
 import { businessDate } from '../domain/business-clock.js';
 import { OrderError } from '../domain/order-state.js';
 import type { CatalogDish } from '../infrastructure/catalog-client.js';
+import { nextNumber } from '../infrastructure/order-counters.js';
 import { findVariants, hasVariants, saveMenu } from '../infrastructure/catalog-variants.repository.js';
 import type { OrderSaga } from './order-saga.js';
 import type { SlotsService } from './slots.service.js';
@@ -144,16 +145,6 @@ export function createCheckoutService(deps: CheckoutDeps): CheckoutService {
     }
   }
 
-  /** The next order number of a business date, counted under the row lock of order_counters. */
-  async function nextNumber(tx: PoolConnection, date: string): Promise<number> {
-    const [result] = await tx.query<ResultSetHeader>(
-      `INSERT INTO order_counters (venue_id, business_date, last_number) VALUES (?, ?, 1)
-       ON DUPLICATE KEY UPDATE last_number = LAST_INSERT_ID(last_number + 1)`,
-      [venueId, date],
-    );
-    return result.insertId === 0 ? 1 : result.insertId;
-  }
-
   async function slotCapacity(startsAt: string): Promise<number> {
     const day = await deps.slots.free(businessDate(new Date(startsAt)));
     return day.slots.find((slot) => slot.starts_at === startsAt)?.remaining ?? 0;
@@ -175,7 +166,7 @@ export function createCheckoutService(deps: CheckoutDeps): CheckoutService {
       await reserveSlot(tx, pickup, capacity);
 
       const id = randomUUID();
-      const number = await nextNumber(tx, date);
+      const number = await nextNumber(tx, venueId, date);
       const token = randomBytes(16).toString('hex');
       await tx.query(
         `INSERT INTO orders
