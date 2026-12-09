@@ -86,6 +86,9 @@ describe('GET /api/v1/pickup-slots', () => {
       broker: {} as Broker,
       orders: { list: vi.fn() },
       slots: service(),
+      checkout: { quote: vi.fn(), place: vi.fn() },
+      moves: { byToken: vi.fn(), forStaff: vi.fn(), move: vi.fn(), cancel: vi.fn() },
+      placeLimit: (_req, _res, next) => next(),
       auth: createAuth({ jwksUrl: 'http://127.0.0.1:1/jwks', issuer: 'x' }),
     });
 

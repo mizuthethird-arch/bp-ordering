@@ -40,6 +40,9 @@ const app = () =>
     broker,
     orders,
     slots,
+    checkout: { quote: vi.fn(), place: vi.fn() },
+    moves: { byToken: vi.fn(), forStaff: vi.fn(), move: vi.fn(), cancel: vi.fn() },
+    placeLimit: (_req, _res, next) => next(),
     auth: createAuth({ jwksUrl: `${jwks.url}/jwks`, issuer: jwks.issuer }),
   });
 
@@ -119,12 +122,14 @@ describe('config', () => {
     JWT_ISSUER: 'https://identity.barpraza.test',
     VENUE_ID: '11111111-1111-1111-1111-111111111111',
     VENUE_URL: 'http://venue:3000',
+    CATALOG_URL: 'http://catalog:3000',
     IDENTITY_URL: 'http://identity:3000',
     SERVICE_CLIENT_SECRET: 'secret',
   };
 
-  it('reads the settings, with the staff cookie of identity by default', () => {
+  it('reads the settings, with the staff cookie of identity and 20 orders per address an hour by default', () => {
     expect(loadOrderingConfig(env).STAFF_COOKIE).toBe('__Host-bp_s_at');
+    expect(loadOrderingConfig(env).ORDERS_PER_IP_PER_HOUR).toBe(20);
   });
 
   it('refuses to start without the key address', () => {
