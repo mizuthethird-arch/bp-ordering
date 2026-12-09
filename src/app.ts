@@ -1,12 +1,14 @@
 import { createService, pingBroker, pingDb, type Broker, type createAuth, type DbPool } from '@barpraza/service-kit';
 import type { Express, RequestHandler } from 'express';
 import type { Logger } from 'pino';
+import type { ConsoleBoardService } from './application/console-board.service.js';
 import type { CheckoutService } from './application/checkout.service.js';
 import type { OrderMovesService } from './application/order-moves.service.js';
 import type { OrdersService } from './application/orders.service.js';
 import type { TicketsService } from './application/tickets.service.js';
 import type { SlotsService } from './application/slots.service.js';
 import type { TrackingService } from './application/tracking.service.js';
+import { registerConsoleRoutes } from './http/console.js';
 import { registerOrderCheckoutRoutes } from './http/order-checkout.js';
 import { registerOrderRoutes } from './http/orders.js';
 import { registerPickupSlotRoutes } from './http/pickup-slots.js';
@@ -20,6 +22,7 @@ export interface AppDeps {
   broker: Broker;
   orders: OrdersService;
   slots: SlotsService;
+  consoleBoard: ConsoleBoardService;
   checkout: CheckoutService;
   moves: OrderMovesService;
   tracking: TrackingService;
@@ -40,6 +43,7 @@ export function buildApp(deps: AppDeps): Express {
     pingBroker: () => pingBroker(deps.broker),
     routes: (app) => {
       registerOrderRoutes(app, deps.orders, deps.auth);
+      registerConsoleRoutes(app, deps.consoleBoard, deps.auth);
       registerTrackingRoutes(app, deps);
       registerTicketRoutes(app, deps);
       registerOrderCheckoutRoutes(app, deps);
