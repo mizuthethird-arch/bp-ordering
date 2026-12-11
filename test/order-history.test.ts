@@ -36,6 +36,10 @@ async function readAll(limit: number) {
 }
 
 describe('order history', () => {
+  it('gives an empty last page when there is no order', async () => {
+    expect(await history.page(null, 500)).toEqual({ orders: [], next_cursor: null });
+  });
+
   it('gives every order with its lines, voided lines and demo orders left out', async () => {
     const id = await insertOrder(pool, {
       venueId: VENUE_ID,
