@@ -81,6 +81,7 @@ const app = () => {
     }),
     moves: createOrderMovesService({ pool: db.pool, now }),
     tracking: createTrackingService({ pool: db.pool }),
+    history: { page: vi.fn() },
     stream: { pollMs: 100, heartbeatMs: 25_000, maxPerIp: 5 },
     staffCookie: 'bp_staff',
     customerCookie: 'bp_customer',

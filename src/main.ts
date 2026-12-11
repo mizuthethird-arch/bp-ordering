@@ -11,6 +11,7 @@ import {
   rateLimit,
 } from '@barpraza/service-kit';
 import { Redis } from 'ioredis';
+import { createOrderHistory } from './application/order-history.service.js';
 import { buildApp } from './app.js';
 import { createCheckoutService } from './application/checkout.service.js';
 import { createOrderSaga } from './application/order-saga.js';
@@ -70,6 +71,7 @@ const app = buildApp({
   moves: createOrderMovesService({ pool }),
   tracking: createTrackingService({ pool }),
   tickets: createTicketsService({ pool, readMenu: catalog.readMenu }),
+  history: createOrderHistory({ pool }),
   stream: { pollMs: config.STREAM_POLL_MS, heartbeatMs: 25_000, maxPerIp: config.STREAMS_PER_IP },
   placeLimit,
   auth,
