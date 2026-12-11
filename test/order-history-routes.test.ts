@@ -1,0 +1,94 @@
+import { createAuth, createLogger, type Broker, type DbPool } from '@barpraza/service-kit';
+import { expectMatchesOpenApi, startTestJwks, type TestJwks } from '@barpraza/testing';
+import request from 'supertest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { buildApp } from '../src/app.js';
+
+const pool = { query: () => Promise.resolve([[{ ok: 1 }], []]) } as unknown as DbPool;
+const broker = { channel: () => Promise.resolve({ close: () => Promise.resolve() }) } as unknown as Broker;
+const PAGE = {
+  orders: [
+    {
+      order_id: 'o-1',
+      venue_id: 'v-1',
+      number: '#1',
+      business_date: '2026-12-09',
+      channel: 'app',
+      status: 'new',
+      total_cents: 100,
+      placed_at: '2026-12-09T12:00:00.000Z',
+      pickup_at: null,
+      ready_at: null,
+      items: [{ variant_id: 'x', name: 'Tortilla', qty: 1 }],
+    },
+  ],
+  next_cursor: 'o-1',
+};
+const history = { page: vi.fn(() => Promise.resolve(PAGE)) };
+
+let jwks: TestJwks;
+let app: ReturnType<typeof buildApp>;
+
+beforeAll(async () => {
+  jwks = await startTestJwks();
+  app = buildApp({
+    serviceName: 'bp-ordering',
+    pool,
+    logger: createLogger('silent'),
+    broker,
+    orders: { list: vi.fn() },
+    slots: { free: vi.fn() },
+    consoleBoard: { board: vi.fn() } as never,
+    checkout: { quote: vi.fn(), place: vi.fn() },
+    moves: { byToken: vi.fn(), forStaff: vi.fn(), move: vi.fn(), cancel: vi.fn() },
+    tracking: { currentStatus: vi.fn(), changesAfter: vi.fn(), timeline: vi.fn(), myOrders: vi.fn(), repeat: vi.fn() },
+    tickets: {} as never,
+    history,
+    stream: { pollMs: 100, heartbeatMs: 25_000, maxPerIp: 5 },
+    staffCookie: 'bp_staff',
+    customerCookie: 'bp_customer',
+    placeLimit: (_req, _res, next) => next(),
+    auth: createAuth({ jwksUrl: `${jwks.url}/jwks`, issuer: jwks.issuer }),
+  });
+});
+afterAll(async () => {
+  await jwks.close();
+});
+beforeEach(() => {
+  history.page.mockClear();
+});
+
+async function asService(scope: string, query = '') {
+  const token = await jwks.signServiceToken({ sub: 'reports', scope });
+  return request(app).get(`/internal/orders/history${query}`).set('Authorization', `Bearer ${token}`);
+}
+
+describe('GET /internal/orders/history', () => {
+  it('answers a page for a service token with orders.history', async () => {
+    const res = await asService('orders.history', '?after=o-0&limit=200');
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual(PAGE);
+    expect(history.page).toHaveBeenCalledWith('o-0', 200);
+    expectMatchesOpenApi(res, 'ordering', 'getInternalOrdersHistory');
+  });
+
+  it('reads from the start with 500 orders by default', async () => {
+    await asService('orders.history');
+    expect(history.page).toHaveBeenCalledWith(null, 500);
+  });
+
+  it.each(['?limit=0', '?limit=501', '?limit=x', `?after=${'a'.repeat(65)}`])('answers 422 for %s', async (query) => {
+    const res = await asService('orders.history', query);
+    expect(res.status).toBe(422);
+    expect(history.page).not.toHaveBeenCalled();
+  });
+
+  it('refuses another scope, a staff cookie and no token', async () => {
+    expect((await asService('exports.write')).status).toBe(403);
+    const staff = await jwks.signStaffToken({ role: 'owner', perms: ['orders.view'] });
+    const cookie = await request(app).get('/internal/orders/history').set('Cookie', `bp_staff=${staff}`);
+    expect([401, 403]).toContain(cookie.status);
+    expect((await request(app).get('/internal/orders/history')).status).toBe(401);
+    expect(history.page).not.toHaveBeenCalled();
+  });
+});
