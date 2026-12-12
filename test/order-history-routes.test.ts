@@ -44,6 +44,7 @@ beforeAll(async () => {
     tracking: { currentStatus: vi.fn(), changesAfter: vi.fn(), timeline: vi.fn(), myOrders: vi.fn(), repeat: vi.fn() },
     tickets: {} as never,
     history,
+    totals: { find: vi.fn() },
     stream: { pollMs: 100, heartbeatMs: 25_000, maxPerIp: 5 },
     staffCookie: 'bp_staff',
     customerCookie: 'bp_customer',
