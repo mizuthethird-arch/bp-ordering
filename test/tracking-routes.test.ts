@@ -86,6 +86,7 @@ const app = (stream = { pollMs: 30, heartbeatMs: 60_000, maxPerIp: maxStreams })
   return buildApp({
     serviceName: 'bp-ordering',
     history: { page: vi.fn() },
+    totals: { find: vi.fn() },
     pool: db.pool,
     logger: createLogger('silent'),
     broker,
