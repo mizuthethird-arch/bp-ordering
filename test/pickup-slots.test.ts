@@ -95,6 +95,7 @@ describe('GET /api/v1/pickup-slots', () => {
         myOrders: vi.fn(),
         repeat: vi.fn(),
       },
+      history: { page: vi.fn() },
       stream: { pollMs: 100, heartbeatMs: 25_000, maxPerIp: 5 },
       staffCookie: 'bp_staff',
       customerCookie: 'bp_customer',

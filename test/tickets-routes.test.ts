@@ -99,6 +99,7 @@ const app = () => {
     moves: createOrderMovesService({ pool: db.pool, now }),
     tracking: createTrackingService({ pool: db.pool }),
     tickets: createTicketsService({ pool: db.pool, readMenu, now }),
+    history: { page: vi.fn() },
     stream: { pollMs: 30, heartbeatMs: 60_000, maxPerIp: 5 },
     placeLimit: rateLimit(createMemoryStore(), [{ name: 'orders-place-ip', limit: 100, windowMs: 60_000, key: byIp }]),
     auth: createAuth({ jwksUrl: `${jwks.url}/jwks`, issuer: jwks.issuer }),

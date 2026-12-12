@@ -85,6 +85,7 @@ const app = (stream = { pollMs: 30, heartbeatMs: 60_000, maxPerIp: maxStreams })
   const slots = createSlotsService({ pool: db.pool, venueId: BAR_PRAZA_VENUE_ID, readRules: vi.fn(), now });
   return buildApp({
     serviceName: 'bp-ordering',
+    history: { page: vi.fn() },
     pool: db.pool,
     logger: createLogger('silent'),
     broker,
