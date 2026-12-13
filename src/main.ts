@@ -15,6 +15,7 @@ import { createOrderHistory } from './application/order-history.service.js';
 import { createOrderTotals } from './application/order-total.service.js';
 import { buildApp } from './app.js';
 import { createCheckoutService } from './application/checkout.service.js';
+import { createOrderPayments } from './application/order-payments.service.js';
 import { createOrderSaga } from './application/order-saga.js';
 import { createOrderMovesService } from './application/order-moves.service.js';
 import { createConsoleBoardService } from './application/console-board.service.js';
@@ -24,6 +25,7 @@ import { createTicketsService } from './application/tickets.service.js';
 import { createTrackingService } from './application/tracking.service.js';
 import { loadOrderingConfig } from './config.js';
 import { consumeEvents } from './consumers/events.js';
+import { consumePayments } from './consumers/payments.js';
 import { consumeSagaReplies } from './consumers/saga-replies.js';
 import { payAtPickup } from './infrastructure/payment-adapters.js';
 import { stockFor } from './infrastructure/stock-adapters.js';
@@ -99,6 +101,12 @@ const sagaReplies = await consumeSagaReplies({
   saga,
   onError: (error) => logger.error({ err: error }, 'saga reply failed'),
 });
+const paymentEvents = await consumePayments({
+  broker,
+  pool,
+  payments: createOrderPayments(),
+  onError: (error) => logger.error({ err: error }, 'payment event failed'),
+});
 const sweeper = saga.startSweeper(config.SAGA_SWEEP_MS, (error) => logger.error({ err: error }, 'saga sweep failed'));
 listenForShutdown({
   server,
@@ -106,6 +114,7 @@ listenForShutdown({
   logger,
   consumers: [
     sweeper,
+    paymentEvents,
     sagaReplies,
     events,
     relay,

@@ -31,3 +31,20 @@ Staff with `orders.take` open bar, table and phone tickets (`POST /staff/orders`
 - An open ticket with sent lines neither served nor voided cannot move to paid: 409 `lines_pending`.
 - A line edited from two tablets with the same `version` answers 409 `stale_version` to the second one.
 - The rules live in `src/application/tickets.service.ts`.
+
+## Payment state
+
+Ordering never reads the payments database. It consumes `payment.succeeded`, `payment.refunded` and `payment.comped` from `ordering.payments` and keeps, on each order, `paid_cents`, `refunded_cents`, `comped_cents`, `payment_status` and `paid_at`.
+
+| `payment_status` | Meaning                                                              |
+| ---------------- | -------------------------------------------------------------------- |
+| unpaid           | nothing kept and nothing comped                                      |
+| partial          | something is kept or comped, but less than the total                 |
+| paid             | paid minus refunded (never below zero) plus comped reaches the total |
+| refunded         | something was paid and it was all refunded, with nothing comped      |
+
+- Each payment, refund and comp is stored once by its own id in `order_payment_facts`; the totals are summed from those rows. A message or an event delivered twice, a refund that arrives before its payment, or two events at the same moment give the same result.
+- An open ticket moves to `paid` when the order becomes `paid`, even with lines still in the kitchen, because the money is taken. The timeline shows a `system` entry and `order.status_changed` is published. A later refund never reopens it.
+- Pickup orders keep their status (new → collected); only `payment_status` changes. A cancelled order still records its money.
+- An event for an unknown order, an order of another venue or a non-positive amount changes nothing.
+- The rules live in `src/domain/payment-status.ts` and `src/application/order-payments.service.ts`.
