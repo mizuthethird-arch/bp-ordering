@@ -34,6 +34,8 @@ describe('migrations', () => {
     ['orders', ['tracking_token_hash', 'customer_email', 'locale']],
     ['catalog_variants', ['variant_id', 'product_id', 'name', 'price_cents', 'is_available', 'read_at']],
     ['order_sagas', ['order_id', 'step', 'status', 'attempts', 'stock_reserved', 'deadline_at']],
+    ['orders', ['paid_cents', 'refunded_cents', 'comped_cents', 'payment_status', 'paid_at']],
+    ['order_payment_facts', ['kind', 'fact_id', 'order_id', 'amount_cents']],
   ])('gives %s its columns', async (table, expected) => {
     expect(await columns(table)).toEqual(expect.arrayContaining(expected));
   });
@@ -43,7 +45,7 @@ describe('migrations', () => {
       `SELECT REFERENCED_TABLE_NAME AS target FROM information_schema.KEY_COLUMN_USAGE
         WHERE TABLE_SCHEMA = DATABASE() AND REFERENCED_TABLE_NAME IS NOT NULL`,
     );
-    expect(rows.map((row) => String(row['target']))).toEqual(['orders', 'orders']);
+    expect(rows.map((row) => String(row['target']))).toEqual(['orders', 'orders', 'orders']);
   });
 
   it('refuses to reserve a slot over its capacity', async () => {
