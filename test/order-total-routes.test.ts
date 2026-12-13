@@ -8,7 +8,12 @@ import { buildApp } from '../src/app.js';
 const pool = { query: () => Promise.resolve([[{ ok: 1 }], []]) } as unknown as DbPool;
 const broker = { channel: () => Promise.resolve({ close: () => Promise.resolve() }) } as unknown as Broker;
 const ORDER_ID = randomUUID();
-const ANSWER = { order_id: ORDER_ID, venue_id: randomUUID(), total_cents: 1850 };
+const ANSWER = {
+  order_id: ORDER_ID,
+  venue_id: randomUUID(),
+  total_cents: 1850,
+  items: [{ id: randomUUID(), name: 'Pulpo', qty: 1, price_cents: 1850 }],
+};
 const totals = { find: vi.fn() };
 
 let jwks: TestJwks;

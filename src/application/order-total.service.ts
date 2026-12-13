@@ -1,17 +1,25 @@
 import type { DbPool } from '@barpraza/service-kit';
 import type { RowDataPacket } from 'mysql2/promise';
 
+export interface OrderLine {
+  id: string;
+  name: string;
+  qty: number;
+  price_cents: number;
+}
+
 export interface OrderTotal {
   order_id: string;
   venue_id: string;
   total_cents: number;
+  items: OrderLine[];
 }
 
 export interface OrderTotals {
   find(orderId: string): Promise<OrderTotal | null>;
 }
 
-/** Reads the venue and the total of one order, demo orders included. Used by payments to refuse an overpayment. */
+/** Reads the venue, the total and the lines (voided ones left out) of one order, demo orders included. Used by payments to refuse an overpayment and to split or comp by line. */
 export function createOrderTotals(deps: { pool: DbPool }): OrderTotals {
   return {
     async find(orderId) {
@@ -21,7 +29,22 @@ export function createOrderTotals(deps: { pool: DbPool }): OrderTotals {
       );
       const row = rows[0];
       if (row === undefined) return null;
-      return { order_id: row.id as string, venue_id: row.venue_id as string, total_cents: Number(row.total_cents) };
+      const [lines] = await deps.pool.query<RowDataPacket[]>(
+        'SELECT id, name, qty, price_cents FROM order_items WHERE order_id = ? AND voided_at IS NULL ORDER BY seq',
+        [orderId],
+      );
+      const items = lines.map((line) => ({
+        id: line.id as string,
+        name: line.name as string,
+        qty: Number(line.qty),
+        price_cents: Number(line.price_cents),
+      }));
+      return {
+        order_id: row.id as string,
+        venue_id: row.venue_id as string,
+        total_cents: Number(row.total_cents),
+        items,
+      };
     },
   };
 }
