@@ -54,11 +54,13 @@ export async function clearOrders(pool: DbPool, venueIds: ReadonlyArray<string>)
 export async function insertLine(
   pool: DbPool,
   orderId: string,
-  line: { name: string; qty: number; voided?: boolean },
-): Promise<void> {
+  line: { name: string; qty: number; priceCents?: number; voided?: boolean },
+): Promise<string> {
+  const id = randomUUID();
   await pool.query(
     `INSERT INTO order_items (id, order_id, variant_id, name, price_cents, qty, voided_at)
-     VALUES (UUID(), ?, UUID(), ?, 100, ?, ?)`,
-    [orderId, line.name, line.qty, line.voided === true ? new Date() : null],
+     VALUES (?, ?, UUID(), ?, ?, ?, ?)`,
+    [id, orderId, line.name, line.priceCents ?? 100, line.qty, line.voided === true ? new Date() : null],
   );
+  return id;
 }
