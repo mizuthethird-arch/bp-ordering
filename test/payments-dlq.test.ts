@@ -38,6 +38,7 @@ describe('payments consumer failures', () => {
       pool: db.pool,
       payments: createOrderPayments(),
       onError,
+      queue: 'ordering.payments.dlq-test',
       retryDelaysMs: [50, 50, 50, 50],
     });
     const payments = createOutbox({ producer: 'payments', venueId: BAR_PRAZA_VENUE_ID });

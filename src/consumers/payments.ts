@@ -6,6 +6,8 @@ export interface PaymentsConsumerDeps {
   pool: DbPool;
   payments: OrderPaymentsService;
   onError: (error: unknown) => void;
+  /** Queue name; the default is the one ordering runs with. */
+  queue?: string;
   retryDelaysMs?: number[];
 }
 
@@ -14,7 +16,7 @@ export function consumePayments(deps: PaymentsConsumerDeps): Promise<Consumer> {
   return consume({
     broker: deps.broker,
     pool: deps.pool,
-    queue: 'ordering.payments',
+    queue: deps.queue ?? 'ordering.payments',
     bindings: ['payment.succeeded', 'payment.refunded', 'payment.comped'],
     handler: (event, tx) => deps.payments.apply(tx, event as PaymentEvent),
     onError: deps.onError,
