@@ -161,6 +161,16 @@ describe('moving an order', () => {
 });
 
 describe('cancelling an order', () => {
+  it('gives back the stock the order holds, and only when it is cancelled', async () => {
+    const release = vi.fn().mockResolvedValue(undefined);
+    const stock = { reserve: vi.fn(), release };
+    await createOrderMovesService({ pool: db.pool, now, stock }).move(placed.id, 'preparing', STAFF);
+    expect(release).not.toHaveBeenCalled();
+    await createOrderMovesService({ pool: db.pool, now, stock }).cancel(placed.id, 'Sin stock', STAFF);
+    expect(release).toHaveBeenCalledOnce();
+    expect(release.mock.calls[0]?.[1]).toBe(placed.id);
+  });
+
   it('cancels with a reason, frees the pickup place and publishes both events', async () => {
     const cancelled = await moves().cancel(placed.id, 'Cliente no viene', STAFF);
     expect(cancelled.status).toBe('cancelled');
