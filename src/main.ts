@@ -71,7 +71,7 @@ const app = buildApp({
   consoleBoard: createConsoleBoardService({ pool }),
   slots,
   checkout: createCheckoutService({ pool, venueId: config.VENUE_ID, saga, slots, readMenu: catalog.readMenu }),
-  moves: createOrderMovesService({ pool }),
+  moves: createOrderMovesService({ pool, stock: stockFor(config.INVENTORY_RESERVE, config.VENUE_ID) }),
   tracking: createTrackingService({ pool }),
   tickets: createTicketsService({ pool, readMenu: catalog.readMenu }),
   history: createOrderHistory({ pool }),

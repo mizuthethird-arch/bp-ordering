@@ -1,6 +1,7 @@
 import { createOutbox, withTransaction, type DbPool, type StaffIdentity } from '@barpraza/service-kit';
 import type { PoolConnection, RowDataPacket } from 'mysql2/promise';
 import { canMove, OrderError } from '../domain/order-state.js';
+import type { StockPort } from '../ports/stock.js';
 import { hashToken, type QuoteLine } from './checkout.service.js';
 
 export interface OrderDetail {
@@ -79,7 +80,7 @@ async function refusePendingLines(tx: PoolConnection, orderId: string): Promise<
 }
 
 /** Reads one order and moves it through the state machine, one outbox event per change. */
-export function createOrderMovesService(deps: { pool: DbPool; now?: () => Date }): OrderMovesService {
+export function createOrderMovesService(deps: { pool: DbPool; now?: () => Date; stock?: StockPort }): OrderMovesService {
   const { pool } = deps;
   const now = deps.now ?? ((): Date => new Date());
 
@@ -124,6 +125,7 @@ export function createOrderMovesService(deps: { pool: DbPool; now?: () => Date }
           );
         }
         await outbox.enqueue(tx, 'order.cancelled', { order_id: orderId, reason, cancelled_by: staff.userId });
+        await deps.stock?.release(tx, orderId);
       }
       if (to === 'collected') {
         await outbox.enqueue(tx, 'order.collected', {
