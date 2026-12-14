@@ -43,6 +43,7 @@ const succeeded = (orderId: string, paymentId: string, cents: number, venueId?: 
     { payment_id: paymentId, order_id: orderId, method: 'cash', amount_cents: cents },
     venueId,
   );
+const fromOther = (event: PaymentEvent): PaymentEvent => ({ ...event, producer: 'ordering' });
 const refunded = (orderId: string, paymentId: string, refundId: string, cents: number) =>
   envelope('payment.refunded', {
     refund_id: refundId,
@@ -253,6 +254,12 @@ describe('refunds', () => {
 });
 
 describe('events that are refused or change nothing', () => {
+  it('fails for an event that payments did not publish, so a forged one is parked and changes nothing', async () => {
+    const id = await newOrder();
+    await expect(apply(fromOther(succeeded(id, 'forged-1', 1000)))).rejects.toThrow('payment.succeeded from ordering');
+    expect((await order(id))['paid_cents']).toBe(0);
+  });
+
   it('fails for an unknown order, so the consumer can park the event', async () => {
     const unknown = '00000000-0000-4000-8000-0000000000aa';
     await expect(apply(succeeded(unknown, 'pay-1', 1000))).rejects.toThrow(

@@ -64,6 +64,7 @@ export function createOrderPayments(deps: { now?: () => Date } = {}): OrderPayme
 
   return {
     async apply(tx, event) {
+      if (event.producer !== 'payments') throw new Error(`${event.type} from ${event.producer}`);
       const fact = factOf(event);
       if (!Number.isInteger(fact.amountCents) || fact.amountCents <= 0) return;
       const [orders] = await tx.query<RowDataPacket[]>(
