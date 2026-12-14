@@ -46,5 +46,5 @@ Ordering never reads the payments database. It consumes `payment.succeeded`, `pa
 - Each payment, refund and comp is stored once by its own id in `order_payment_facts`; the totals are summed from those rows. A message or an event delivered twice, a refund that arrives before its payment, or two events at the same moment give the same result.
 - An open ticket moves to `paid` when the order becomes `paid`, even with lines still in the kitchen, because the money is taken. The timeline shows a `system` entry and `order.status_changed` is published. A later refund never reopens it.
 - Pickup orders keep their status (new → collected); only `payment_status` changes. A cancelled order still records its money.
-- An event for an unknown order, an order of another venue or a non-positive amount changes nothing.
+- A non-positive amount changes nothing. An event for an unknown order or an order of another venue fails: the consumer retries it 5 times (1 s, 10 s, 60 s, 5 min) and then parks it in `ordering.payments.dlq`.
 - The rules live in `src/domain/payment-status.ts` and `src/application/order-payments.service.ts`.
