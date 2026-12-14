@@ -129,6 +129,8 @@ describe('GET /internal/customers/{id}/orders', () => {
     expect((await ofCustomer('orders.history')).status).toBe(403);
     expect((await ofCustomer(null)).status).toBe(401);
     const staff = await jwks.signStaffToken({ role: 'owner', perms: ['orders.view'] });
-    expect((await request(app).get('/internal/customers/user-1/orders').set('Cookie', `bp_staff=${staff}`)).status).toBe(401);
+    expect(
+      (await request(app).get('/internal/customers/user-1/orders').set('Cookie', `bp_staff=${staff}`)).status,
+    ).toBe(401);
   });
 });

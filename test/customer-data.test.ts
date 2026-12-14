@@ -27,7 +27,12 @@ beforeEach(async () => {
   await db.pool.query('DELETE FROM outbox');
 });
 
-async function orderOf(userId: string | null, number: string, placedAt: string, extra: { note?: string } = {}): Promise<string> {
+async function orderOf(
+  userId: string | null,
+  number: string,
+  placedAt: string,
+  extra: { note?: string } = {},
+): Promise<string> {
   const id = await insertOrder(db.pool, {
     venueId: VENUE,
     number,
@@ -39,7 +44,13 @@ async function orderOf(userId: string | null, number: string, placedAt: string, 
   });
   await db.pool.query(
     `UPDATE orders SET customer_id = ?, customer_email = ?, notes = ?, tracking_token_hash = ? WHERE id = ?`,
-    [userId, userId === null ? 'guest@example.com' : 'ana@example.com', extra.note ?? 'sin gluten, soy Ana', 'a'.repeat(64), id],
+    [
+      userId,
+      userId === null ? 'guest@example.com' : 'ana@example.com',
+      extra.note ?? 'sin gluten, soy Ana',
+      'a'.repeat(64),
+      id,
+    ],
   );
   const line = await insertLine(db.pool, id, { name: 'Pulpo á feira', qty: 2, priceCents: 625 });
   await db.pool.query('UPDATE order_items SET note = ? WHERE id = ?', ['para Ana', line]);
@@ -63,7 +74,9 @@ async function replies(): Promise<Record<string, unknown>[]> {
 }
 
 const erase = (customerId: string | null, orderIds: string[], requestId = 'req-1') =>
-  withTransaction(db.pool, (tx) => data().erase(tx, VENUE, { customer_id: customerId, request_id: requestId, order_ids: orderIds }));
+  withTransaction(db.pool, (tx) =>
+    data().erase(tx, VENUE, { customer_id: customerId, request_id: requestId, order_ids: orderIds }),
+  );
 
 describe('the orders of a customer', () => {
   it('lists them newest first with their lines and without voided ones', async () => {
@@ -101,7 +114,10 @@ describe('erasing a customer', () => {
       total_cents: 1250,
       status: 'collected',
     });
-    const [lines] = await db.pool.query<RowDataPacket[]>('SELECT note, name, qty, price_cents FROM order_items WHERE order_id = ?', [id]);
+    const [lines] = await db.pool.query<RowDataPacket[]>(
+      'SELECT note, name, qty, price_cents FROM order_items WHERE order_id = ?',
+      [id],
+    );
     expect(lines).toEqual([{ note: null, name: 'Pulpo á feira', qty: 2, price_cents: 625 }]);
   });
 

@@ -21,7 +21,13 @@ export function consumeEvents(deps: EventsConsumerDeps): Promise<Consumer> {
     broker: deps.broker,
     pool: deps.pool,
     queue: 'ordering.events',
-    bindings: ['venue.status', 'venue.hours_changed', 'product.updated', 'menu.availability', 'customer.erasure_requested'],
+    bindings: [
+      'venue.status',
+      'venue.hours_changed',
+      'product.updated',
+      'menu.availability',
+      'customer.erasure_requested',
+    ],
     handler: async (event, tx) => {
       if (event.type === 'customer.erasure_requested') {
         await deps.customerData.erase(tx, event.venue_id, event.data);

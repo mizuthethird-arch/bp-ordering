@@ -54,16 +54,19 @@ export function createCustomerData(deps: { pool: DbPool }): CustomerData {
         pickup_at: iso(row['pickup_at']),
         items: lines
           .filter((line) => line['order_id'] === row['id'])
-          .map((line) => ({ name: String(line['name']), qty: Number(line['qty']), price_cents: Number(line['price_cents']) })),
+          .map((line) => ({
+            name: String(line['name']),
+            qty: Number(line['qty']),
+            price_cents: Number(line['price_cents']),
+          })),
       }));
     },
 
     async erase(tx, venueId, request) {
-      const [owned] = await tx.query<RowDataPacket[]>('SELECT id FROM orders WHERE venue_id = ? AND (customer_id = ? OR id IN (?))', [
-        venueId,
-        request.customer_id ?? '',
-        request.order_ids.length === 0 ? [''] : request.order_ids,
-      ]);
+      const [owned] = await tx.query<RowDataPacket[]>(
+        'SELECT id FROM orders WHERE venue_id = ? AND (customer_id = ? OR id IN (?))',
+        [venueId, request.customer_id ?? '', request.order_ids.length === 0 ? [''] : request.order_ids],
+      );
       const ids = owned.map((row) => String(row['id']));
       if (ids.length > 0) {
         await tx.query(
