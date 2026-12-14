@@ -74,7 +74,7 @@ describe('payments consumer', () => {
       return rows[0];
     };
     await vi.waitFor(async () => expect(await read()).toMatchObject({ status: 'paid', payment_status: 'paid' }), {
-      timeout: 15_000,
+      timeout: 60_000,
     });
     await db.pool.query('UPDATE outbox SET published_at = NULL WHERE type LIKE ?', ['payment.%']);
     await new Promise((resolve) => setTimeout(resolve, 2000));

@@ -56,7 +56,8 @@ async function sumOf(tx: PoolConnection, orderId: string): Promise<Record<string
  * Keeps what was paid, refunded and comped on each order from the events of bp-payments, and closes an open
  * ticket once it is settled. Every payment, refund and comp is stored once by its own id, and the totals are
  * summed from those rows, so repeated, late or out-of-order events leave the same result.
- * An event for an unknown order, another venue's order or a non-positive amount changes nothing.
+ * An event for a non-positive amount changes nothing. An event for an unknown order or another venue's order fails,
+ * so the consumer retries it and parks it in ordering.payments.dlq.
  */
 export function createOrderPayments(deps: { now?: () => Date } = {}): OrderPaymentsService {
   const now = deps.now ?? ((): Date => new Date());
@@ -70,7 +71,7 @@ export function createOrderPayments(deps: { now?: () => Date } = {}): OrderPayme
         [fact.orderId, event.venue_id],
       );
       const order = orders[0];
-      if (order === undefined) return;
+      if (order === undefined) throw new Error(`${event.type} for unknown order ${fact.orderId}`);
       const [stored] = await tx.query<ResultSetHeader>(
         'INSERT IGNORE INTO order_payment_facts (kind, fact_id, order_id, amount_cents) VALUES (?, ?, ?, ?)',
         [fact.kind, fact.id, fact.orderId, fact.amountCents],

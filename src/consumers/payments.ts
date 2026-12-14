@@ -6,6 +6,7 @@ export interface PaymentsConsumerDeps {
   pool: DbPool;
   payments: OrderPaymentsService;
   onError: (error: unknown) => void;
+  retryDelaysMs?: number[];
 }
 
 /** Feeds the payment, refund and comp events of bp-payments to the orders; the inbox drops a message delivered twice. */
@@ -17,5 +18,6 @@ export function consumePayments(deps: PaymentsConsumerDeps): Promise<Consumer> {
     bindings: ['payment.succeeded', 'payment.refunded', 'payment.comped'],
     handler: (event, tx) => deps.payments.apply(tx, event as PaymentEvent),
     onError: deps.onError,
+    ...(deps.retryDelaysMs === undefined ? {} : { retryDelaysMs: deps.retryDelaysMs }),
   });
 }

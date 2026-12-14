@@ -252,16 +252,19 @@ describe('refunds', () => {
   });
 });
 
-describe('events that change nothing', () => {
-  it('ignores an unknown order', async () => {
-    await apply(succeeded('00000000-0000-4000-8000-0000000000aa', 'pay-1', 1000));
+describe('events that are refused or change nothing', () => {
+  it('fails for an unknown order, so the consumer can park the event', async () => {
+    const unknown = '00000000-0000-4000-8000-0000000000aa';
+    await expect(apply(succeeded(unknown, 'pay-1', 1000))).rejects.toThrow(
+      `payment.succeeded for unknown order ${unknown}`,
+    );
     const [rows] = await db.pool.query<RowDataPacket[]>('SELECT COUNT(*) AS n FROM order_payment_facts');
     expect(rows[0]?.['n']).toBe(0);
   });
 
-  it('ignores an event of another venue for an order that exists', async () => {
+  it('fails for an event of another venue for an order that exists, and changes nothing', async () => {
     const id = await newOrder(1000);
-    await apply(succeeded(id, 'pay-1', 1000, OTHER_VENUE));
+    await expect(apply(succeeded(id, 'pay-1', 1000, OTHER_VENUE))).rejects.toThrow('unknown order');
     expect(await order(id)).toMatchObject({ payment_status: 'unpaid', paid_cents: 0 });
   });
 
