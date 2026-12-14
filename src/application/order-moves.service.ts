@@ -80,7 +80,11 @@ async function refusePendingLines(tx: PoolConnection, orderId: string): Promise<
 }
 
 /** Reads one order and moves it through the state machine, one outbox event per change. */
-export function createOrderMovesService(deps: { pool: DbPool; now?: () => Date; stock?: StockPort }): OrderMovesService {
+export function createOrderMovesService(deps: {
+  pool: DbPool;
+  now?: () => Date;
+  stock?: StockPort;
+}): OrderMovesService {
   const { pool } = deps;
   const now = deps.now ?? ((): Date => new Date());
 
