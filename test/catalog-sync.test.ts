@@ -131,6 +131,7 @@ describe('ordering events', () => {
       broker,
       pool: db.pool,
       venueId: BAR_PRAZA_VENUE_ID,
+      customerData: { erase: vi.fn() },
       readRules,
       readDish: (id) => client().readDish(id),
       onError,
@@ -158,6 +159,44 @@ describe('ordering events', () => {
       },
       { timeout: 10_000 },
     );
+    expect(onError).not.toHaveBeenCalled();
+    await relay.stop();
+    await consumer.stop();
+  });
+});
+
+describe('customer.erasure_requested', () => {
+  it('hands the request to the erasure of customer data', async () => {
+    const erase = vi.fn().mockResolvedValue(undefined);
+    const onError = vi.fn();
+    const consumer = await consumeEvents({
+      broker,
+      pool: db.pool,
+      venueId: BAR_PRAZA_VENUE_ID,
+      customerData: { erase },
+      readRules: vi.fn(),
+      readDish: vi.fn(),
+      onError,
+    });
+    const customers = createOutbox({ producer: 'customers', venueId: BAR_PRAZA_VENUE_ID });
+    await withTransaction(db.pool, async (tx) => {
+      await customers.enqueue(tx, 'customer.erasure_requested', {
+        customer_id: 'user-1',
+        request_id: 'req-1',
+        due_at: '2027-01-13T12:00:00.000Z',
+        order_ids: ['order-1'],
+      });
+    });
+    const relay = createRelay({ pool: db.pool, broker, onError });
+    relay.start();
+    await vi.waitFor(() => expect(erase).toHaveBeenCalledOnce(), { timeout: 10_000 });
+    expect(erase.mock.calls[0]?.[1]).toBe(BAR_PRAZA_VENUE_ID);
+    expect(erase.mock.calls[0]?.[2]).toEqual({
+      customer_id: 'user-1',
+      request_id: 'req-1',
+      due_at: '2027-01-13T12:00:00.000Z',
+      order_ids: ['order-1'],
+    });
     expect(onError).not.toHaveBeenCalled();
     await relay.stop();
     await consumer.stop();

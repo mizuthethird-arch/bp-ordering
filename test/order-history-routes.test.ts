@@ -25,6 +25,20 @@ const PAGE = {
   next_cursor: 'o-1',
 };
 const history = { page: vi.fn(() => Promise.resolve(PAGE)) };
+const ORDERS = [
+  {
+    id: 'o-1',
+    number: '#1',
+    status: 'collected',
+    channel: 'app',
+    customer_name: 'Ana',
+    total_cents: 1250,
+    placed_at: '2026-12-09T12:00:00.000Z',
+    pickup_at: null,
+    items: [{ name: 'Tortilla', qty: 1, price_cents: 1250 }],
+  },
+];
+const customerData = { ordersOf: vi.fn(() => Promise.resolve(ORDERS)), erase: vi.fn() };
 
 let jwks: TestJwks;
 let app: ReturnType<typeof buildApp>;
@@ -44,6 +58,7 @@ beforeAll(async () => {
     tracking: { currentStatus: vi.fn(), changesAfter: vi.fn(), timeline: vi.fn(), myOrders: vi.fn(), repeat: vi.fn() },
     tickets: {} as never,
     history,
+    customerData,
     totals: { find: vi.fn() },
     stream: { pollMs: 100, heartbeatMs: 25_000, maxPerIp: 5 },
     staffCookie: 'bp_staff',
@@ -91,5 +106,31 @@ describe('GET /internal/orders/history', () => {
     expect([401, 403]).toContain(cookie.status);
     expect((await request(app).get('/internal/orders/history')).status).toBe(401);
     expect(history.page).not.toHaveBeenCalled();
+  });
+});
+
+describe('GET /internal/customers/{id}/orders', () => {
+  async function ofCustomer(scope: string | null, id = 'user-1') {
+    const call = request(app).get(`/internal/customers/${id}/orders`);
+    if (scope === null) return call;
+    return call.set('Authorization', `Bearer ${await jwks.signServiceToken({ sub: 'customers', scope })}`);
+  }
+
+  it('answers the orders for a service token with customers.orders and never caches them', async () => {
+    const res = await ofCustomer('customers.orders');
+    expect(res.status).toBe(200);
+    expect(res.headers['cache-control']).toBe('no-store');
+    expect(res.body).toEqual({ orders: ORDERS });
+    expect(customerData.ordersOf).toHaveBeenCalledWith('user-1');
+    expectMatchesOpenApi(res, 'ordering', 'getInternalCustomersByIdOrders');
+  });
+
+  it('refuses a token with another scope, a staff cookie and a call without a token', async () => {
+    expect((await ofCustomer('orders.history')).status).toBe(403);
+    expect((await ofCustomer(null)).status).toBe(401);
+    const staff = await jwks.signStaffToken({ role: 'owner', perms: ['orders.view'] });
+    expect(
+      (await request(app).get('/internal/customers/user-1/orders').set('Cookie', `bp_staff=${staff}`)).status,
+    ).toBe(401);
   });
 });

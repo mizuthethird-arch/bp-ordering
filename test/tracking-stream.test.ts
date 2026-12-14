@@ -31,6 +31,7 @@ function listen(): string {
     moves: { byToken: vi.fn(), forStaff: vi.fn(), move: vi.fn(), cancel: vi.fn() },
     tracking,
     history: { page: vi.fn() },
+    customerData: { ordersOf: vi.fn(), erase: vi.fn() },
     totals: { find: vi.fn() },
     stream: { pollMs: 20, heartbeatMs: 25_000, maxPerIp: 5 },
     placeLimit: (_req, _res, next) => next(),

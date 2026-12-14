@@ -11,6 +11,7 @@ import {
   rateLimit,
 } from '@barpraza/service-kit';
 import { Redis } from 'ioredis';
+import { createCustomerData } from './application/customer-data.service.js';
 import { createOrderHistory } from './application/order-history.service.js';
 import { createOrderTotals } from './application/order-total.service.js';
 import { buildApp } from './app.js';
@@ -51,6 +52,7 @@ const auth = createAuth({
 });
 const readRules = createVenueClient({ venueUrl: config.VENUE_URL, getServiceToken: auth.getServiceToken });
 const catalog = createCatalogClient({ catalogUrl: config.CATALOG_URL });
+const customerData = createCustomerData({ pool });
 const slots = createSlotsService({ pool, venueId: config.VENUE_ID, readRules });
 const saga = createOrderSaga({
   pool,
@@ -75,6 +77,7 @@ const app = buildApp({
   tracking: createTrackingService({ pool }),
   tickets: createTicketsService({ pool, readMenu: catalog.readMenu }),
   history: createOrderHistory({ pool }),
+  customerData,
   totals: createOrderTotals({ pool }),
   stream: { pollMs: config.STREAM_POLL_MS, heartbeatMs: 25_000, maxPerIp: config.STREAMS_PER_IP },
   placeLimit,
@@ -91,6 +94,7 @@ const events = await consumeEvents({
   broker,
   pool,
   venueId: config.VENUE_ID,
+  customerData,
   readRules,
   readDish: catalog.readDish,
   onError: (error) => logger.error({ err: error }, 'venue event failed'),
