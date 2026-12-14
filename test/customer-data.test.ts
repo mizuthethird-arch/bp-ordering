@@ -71,7 +71,7 @@ describe('the orders of a customer', () => {
     const newer = await orderOf(ANA, '#2', '2026-12-03T12:00:00.000Z');
     await orderOf(LUIS, '#3', '2026-12-02T12:00:00.000Z');
     await insertLine(db.pool, newer, { name: 'Anulado', qty: 1, voided: true });
-    const orders = await data().ordersOf(VENUE, ANA);
+    const orders = await data().ordersOf(ANA);
     expect(orders.map((order) => order.id)).toEqual([newer, older]);
     expect(orders[0]).toMatchObject({
       number: '#2',
@@ -84,7 +84,7 @@ describe('the orders of a customer', () => {
   });
 
   it('answers an empty list for a customer without orders', async () => {
-    expect(await data().ordersOf(VENUE, randomUUID())).toEqual([]);
+    expect(await data().ordersOf(randomUUID())).toEqual([]);
   });
 });
 

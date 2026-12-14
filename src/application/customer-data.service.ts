@@ -21,7 +21,7 @@ export interface ErasureOrder {
 
 export interface CustomerData {
   /** Every order of one customer account, newest first, without voided lines. */
-  ordersOf(venueId: string, userId: string): Promise<CustomerOrder[]>;
+  ordersOf(userId: string): Promise<CustomerOrder[]>;
   /** Takes the personal fields off the orders of the customer, keeps amounts and items, and answers erasure.done. */
   erase(tx: PoolConnection, venueId: string, request: ErasureOrder): Promise<void>;
 }
@@ -31,11 +31,11 @@ const iso = (value: unknown): string | null => (value === null ? null : (value a
 /** The data ordering holds about a customer account: what the export lists and what an erasure takes away. */
 export function createCustomerData(deps: { pool: DbPool }): CustomerData {
   return {
-    async ordersOf(venueId, userId) {
+    async ordersOf(userId) {
       const [orders] = await deps.pool.query<RowDataPacket[]>(
         `SELECT id, number, status, channel, customer_name, total_cents, placed_at, pickup_at
-           FROM orders WHERE venue_id = ? AND customer_id = ? ORDER BY placed_at DESC, id DESC`,
-        [venueId, userId],
+           FROM orders WHERE customer_id = ? ORDER BY placed_at DESC, id DESC`,
+        [userId],
       );
       if (orders.length === 0) return [];
       const [lines] = await deps.pool.query<RowDataPacket[]>(

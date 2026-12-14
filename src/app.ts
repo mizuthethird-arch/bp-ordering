@@ -8,6 +8,7 @@ import type { OrdersService } from './application/orders.service.js';
 import type { TicketsService } from './application/tickets.service.js';
 import type { SlotsService } from './application/slots.service.js';
 import type { TrackingService } from './application/tracking.service.js';
+import type { CustomerData } from './application/customer-data.service.js';
 import type { OrderHistory } from './application/order-history.service.js';
 import type { OrderTotals } from './application/order-total.service.js';
 import { registerOrderHistoryRoutes } from './http/order-history.js';
@@ -32,6 +33,7 @@ export interface AppDeps {
   tracking: TrackingService;
   tickets: TicketsService;
   history: OrderHistory;
+  customerData: CustomerData;
   totals: OrderTotals;
   stream: StreamOptions;
   placeLimit: RequestHandler;
@@ -54,7 +56,7 @@ export function buildApp(deps: AppDeps): Express {
       registerTicketRoutes(app, deps);
       registerOrderCheckoutRoutes(app, deps);
       registerPickupSlotRoutes(app, deps.slots);
-      registerOrderHistoryRoutes(app, deps.history, deps.auth);
+      registerOrderHistoryRoutes(app, deps.history, deps.customerData, deps.auth);
       registerOrderTotalRoutes(app, deps.totals, deps.auth);
     },
   });
