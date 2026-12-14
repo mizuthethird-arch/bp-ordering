@@ -30,7 +30,13 @@ const seed = { venueId: VENUE_ID, number: '#1', date: '2026-12-09', placedAt: '2
 describe('order totals', () => {
   it('gives the venue and the total of an order', async () => {
     const id = await insertOrder(pool, { ...seed, totalCents: 1850 });
-    expect(await totals.find(id)).toEqual({ order_id: id, venue_id: VENUE_ID, total_cents: 1850, items: [] });
+    expect(await totals.find(id)).toEqual({
+      order_id: id,
+      venue_id: VENUE_ID,
+      status: 'new',
+      total_cents: 1850,
+      items: [],
+    });
   });
 
   it('gives the lines that were not voided, oldest first', async () => {
@@ -46,7 +52,18 @@ describe('order totals', () => {
 
   it('counts a demo order as found', async () => {
     const id = await insertOrder(pool, { ...seed, totalCents: 400, isDemo: true });
-    expect(await totals.find(id)).toEqual({ order_id: id, venue_id: VENUE_ID, total_cents: 400, items: [] });
+    expect(await totals.find(id)).toEqual({
+      order_id: id,
+      venue_id: VENUE_ID,
+      status: 'new',
+      total_cents: 400,
+      items: [],
+    });
+  });
+
+  it('gives the status of a cancelled order', async () => {
+    const id = await insertOrder(pool, { ...seed, totalCents: 500, status: 'cancelled' });
+    expect((await totals.find(id))?.status).toBe('cancelled');
   });
 
   it('gives null for an unknown order', async () => {
