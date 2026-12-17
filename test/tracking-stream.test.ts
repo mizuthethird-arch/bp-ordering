@@ -12,6 +12,7 @@ afterEach(() => {
 });
 
 const tracking = {
+  customerStatus: vi.fn(),
   currentStatus: vi.fn().mockResolvedValue({ id: 3, status: 'preparing', at: '2026-11-20T12:00:00.000Z' }),
   changesAfter: vi.fn().mockRejectedValue(new Error('database gone')),
   timeline: vi.fn(),
@@ -28,7 +29,7 @@ function listen(): string {
     orders: { list: vi.fn() },
     slots: { free: vi.fn() },
     checkout: { quote: vi.fn(), place: vi.fn() },
-    moves: { byToken: vi.fn(), forStaff: vi.fn(), move: vi.fn(), cancel: vi.fn() },
+    moves: { byToken: vi.fn(), forStaff: vi.fn(), forCustomer: vi.fn(), move: vi.fn(), cancel: vi.fn() },
     tracking,
     history: { page: vi.fn() },
     customerData: { ordersOf: vi.fn(), erase: vi.fn() },

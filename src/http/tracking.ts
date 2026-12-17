@@ -1,7 +1,9 @@
 import { AppError, type createAuth, type CustomerIdentity, type StaffIdentity } from '@barpraza/service-kit';
 import type { Express, Request, Response } from 'express';
+import type { OrderMovesService } from '../application/order-moves.service.js';
 import { FINAL_STATUSES, type StatusChange, type TrackingService } from '../application/tracking.service.js';
 import { readCookie } from './cookies.js';
+import { orderErrors } from './order-checkout.js';
 
 export const TRACK_COOKIE = 'bp_track';
 const TOKEN = /^[0-9a-f]{32}$/;
@@ -17,8 +19,10 @@ export interface StreamOptions {
 
 export interface TrackingDeps {
   tracking: TrackingService;
+  moves: Pick<OrderMovesService, 'forCustomer'>;
   stream: StreamOptions;
   auth: Pick<ReturnType<typeof createAuth>, 'requireStaff' | 'requireCustomer'>;
+  customerCookie: string;
 }
 
 const notFound = () => new AppError('not_found', 'Order not found');
@@ -50,12 +54,30 @@ function createStreamCounter(max: number) {
 export function registerTrackingRoutes(app: Express, deps: TrackingDeps): void {
   const { tracking, stream, auth } = deps;
   const streams = createStreamCounter(stream.maxPerIp);
+  const requireCustomer = auth.requireCustomer();
+
+  /** The signed-in customer behind the request, or null without a valid customer session. */
+  async function customerOf(req: Request, res: Response): Promise<string | null> {
+    if (readCookie(req, deps.customerCookie) === undefined) return null;
+    try {
+      await requireCustomer(req, res, () => undefined);
+    } catch {
+      return null;
+    }
+    return (res.locals['customer'] as CustomerIdentity | undefined)?.userId ?? null;
+  }
+
+  /** Reads the order status with the tracking cookie, or else with the session of the customer who placed it. */
+  async function statusFor(req: Request, res: Response, orderId: string): Promise<StatusChange | null> {
+    const token = readCookie(req, TRACK_COOKIE);
+    if (token !== undefined && TOKEN.test(token)) return tracking.currentStatus(orderId, token);
+    const customerId = await customerOf(req, res);
+    return customerId === null ? null : tracking.customerStatus(orderId, customerId);
+  }
 
   async function follow(req: Request, res: Response): Promise<void> {
     const orderId = String(req.params['id']);
-    const token = readCookie(req, TRACK_COOKIE);
-    if (token === undefined || !TOKEN.test(token)) throw notFound();
-    const current = await tracking.currentStatus(orderId, token);
+    const current = await statusFor(req, res, orderId);
     if (current === null) throw notFound();
     const ip = String(req.ip);
     if (!streams.take(ip)) throw new AppError('rate_limited', 'Too many open streams');
@@ -120,8 +142,15 @@ export function registerTrackingRoutes(app: Express, deps: TrackingDeps): void {
     res.setHeader('Cache-Control', 'no-store').json({ data: await tracking.myOrders(userId) });
   });
 
+  app.get('/api/v1/me/orders/:id', auth.requireCustomer(), async (req, res) => {
+    const { userId } = res.locals.customer as CustomerIdentity;
+    res.setHeader('Cache-Control', 'no-store').json(await deps.moves.forCustomer(String(req.params['id']), userId));
+  });
+
   app.post('/api/v1/me/orders/:id/repeat', auth.requireCustomer(), async (req, res) => {
     const { userId } = res.locals.customer as CustomerIdentity;
     res.json(await tracking.repeat(String(req.params['id']), userId));
   });
+
+  app.use('/api/v1/me/orders', orderErrors);
 }

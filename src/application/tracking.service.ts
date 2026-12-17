@@ -40,6 +40,8 @@ export interface DroppedLine {
 export interface TrackingService {
   /** The latest status of an order whose tracking token matches, or null. */
   currentStatus(orderId: string, token: string): Promise<StatusChange | null>;
+  /** The latest status of an order placed by this customer, or null. */
+  customerStatus(orderId: string, customerId: string): Promise<StatusChange | null>;
   changesAfter(orderId: string, afterId: number): Promise<StatusChange[]>;
   timeline(orderId: string, venueId: string): Promise<TimelineEntry[]>;
   myOrders(customerId: string): Promise<MyOrder[]>;
@@ -56,25 +58,32 @@ function toChange(row: RowDataPacket): StatusChange {
 export function createTrackingService(deps: { pool: DbPool }): TrackingService {
   const { pool } = deps;
 
+  async function latest(
+    orderId: string,
+    column: 'tracking_token_hash' | 'customer_id',
+    value: string,
+  ): Promise<StatusChange | null> {
+    const [orders] = await pool.query<RowDataPacket[]>(
+      `SELECT status, placed_at FROM orders WHERE id = ? AND ${column} = ?`,
+      [orderId, value],
+    );
+    const order = orders[0];
+    if (order === undefined) return null;
+    const [events] = await pool.query<RowDataPacket[]>(
+      `SELECT id, to_status, created_at FROM order_events
+        WHERE order_id = ? AND to_status IS NOT NULL ORDER BY id DESC LIMIT 1`,
+      [orderId],
+    );
+    const last = events[0];
+    if (last === undefined) {
+      return { id: 0, status: String(order['status']), at: (order['placed_at'] as Date).toISOString() };
+    }
+    return toChange(last);
+  }
+
   return {
-    async currentStatus(orderId, token) {
-      const [orders] = await pool.query<RowDataPacket[]>(
-        'SELECT status, placed_at FROM orders WHERE id = ? AND tracking_token_hash = ?',
-        [orderId, hashToken(token)],
-      );
-      const order = orders[0];
-      if (order === undefined) return null;
-      const [events] = await pool.query<RowDataPacket[]>(
-        `SELECT id, to_status, created_at FROM order_events
-          WHERE order_id = ? AND to_status IS NOT NULL ORDER BY id DESC LIMIT 1`,
-        [orderId],
-      );
-      const last = events[0];
-      if (last === undefined) {
-        return { id: 0, status: String(order['status']), at: (order['placed_at'] as Date).toISOString() };
-      }
-      return toChange(last);
-    },
+    currentStatus: (orderId, token) => latest(orderId, 'tracking_token_hash', hashToken(token)),
+    customerStatus: (orderId, customerId) => latest(orderId, 'customer_id', customerId),
 
     async changesAfter(orderId, afterId) {
       const [rows] = await pool.query<RowDataPacket[]>(

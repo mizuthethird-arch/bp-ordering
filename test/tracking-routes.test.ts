@@ -513,3 +513,74 @@ describe('POST /api/v1/me/orders/{id}/repeat', () => {
     expect((await request(server).post(url)).status).toBe(401);
   });
 });
+
+describe('GET /api/v1/me/orders/{id}', () => {
+  it('gives the signed-in customer one of their orders with its lines', async () => {
+    const server = app();
+    const placed = (await place(server, 'key-d1', `bp_customer=${anna}`)).body;
+    const res = await request(server)
+      .get(`/api/v1/me/orders/${String(placed.id)}`)
+      .set('Cookie', `bp_customer=${anna}`);
+    expect(res.status).toBe(200);
+    expect(res.headers['cache-control']).toBe('no-store');
+    expectMatchesOpenApi(res, 'ordering', 'getMeOrder');
+    expect(res.body).toMatchObject({ id: placed.id, number: placed.number, status: 'new', total_cents: 2550 });
+    expect(res.body.items).toHaveLength(2);
+  });
+
+  it("answers 404 to another customer's order and to a guest order", async () => {
+    const server = app();
+    const beas = (await place(server, 'key-d2', `bp_customer=${bea}`)).body;
+    const guest = (await place(server, 'key-d3')).body;
+    for (const id of [beas.id, guest.id, 'missing']) {
+      const res = await request(server)
+        .get(`/api/v1/me/orders/${String(id)}`)
+        .set('Cookie', `bp_customer=${anna}`);
+      expect(res.status).toBe(404);
+      expect(res.body.error.code).toBe('not_found');
+    }
+  });
+
+  it('answers 401 without a customer session', async () => {
+    const server = app();
+    const placed = (await place(server, 'key-d4', `bp_customer=${anna}`)).body;
+    const url = `/api/v1/me/orders/${String(placed.id)}`;
+    expect((await request(server).get(url)).status).toBe(401);
+    expect((await request(server).get(url).set('Cookie', `bp_staff=${owner}`)).status).toBe(401);
+  });
+});
+
+describe('GET /api/v1/orders/{id}/events for a signed-in customer', () => {
+  it('follows an order of the customer without the tracking cookie', async () => {
+    const server = app();
+    const placed = (await place(server, 'key-s1', `bp_customer=${anna}`)).body;
+    const stream = await openStream(`${listen(server)}/api/v1/orders/${String(placed.id)}/events`, {
+      Cookie: `bp_customer=${anna}`,
+    });
+    expect(stream.status).toBe(200);
+    expect(statuses(await stream.readUntil((text) => text.includes('"new"')))).toEqual(['new']);
+    stream.close();
+  });
+
+  it.each([
+    ['another customer', () => `bp_customer=${bea}`],
+    ['an invalid session', () => 'bp_customer=expired'],
+    ['a staff session', () => `bp_staff=${owner}`],
+  ])('answers 404 to %s', async (_label, cookie: () => string) => {
+    const server = app();
+    const placed = (await place(server, 'key-s2', `bp_customer=${anna}`)).body;
+    const res = await request(server)
+      .get(`/api/v1/orders/${String(placed.id)}/events`)
+      .set('Cookie', cookie());
+    expect(res.status).toBe(404);
+  });
+
+  it('answers 404 to a customer on a guest order', async () => {
+    const server = app();
+    const guest = (await place(server, 'key-s3')).body;
+    const res = await request(server)
+      .get(`/api/v1/orders/${String(guest.id)}/events`)
+      .set('Cookie', `bp_customer=${anna}`);
+    expect(res.status).toBe(404);
+  });
+});
