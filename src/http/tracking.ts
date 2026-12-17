@@ -3,6 +3,7 @@ import type { Express, Request, Response } from 'express';
 import type { OrderMovesService } from '../application/order-moves.service.js';
 import { FINAL_STATUSES, type StatusChange, type TrackingService } from '../application/tracking.service.js';
 import { readCookie } from './cookies.js';
+import { orderErrors } from './order-checkout.js';
 
 export const TRACK_COOKIE = 'bp_track';
 const TOKEN = /^[0-9a-f]{32}$/;
@@ -150,4 +151,6 @@ export function registerTrackingRoutes(app: Express, deps: TrackingDeps): void {
     const { userId } = res.locals.customer as CustomerIdentity;
     res.json(await tracking.repeat(String(req.params['id']), userId));
   });
+
+  app.use('/api/v1/me/orders', orderErrors);
 }
