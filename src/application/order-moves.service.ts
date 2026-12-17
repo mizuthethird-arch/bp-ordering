@@ -27,6 +27,7 @@ const NO_NAMES: ActorNames = { staffName: null, deviceName: null };
 export interface OrderMovesService {
   byToken(orderId: string, token: string): Promise<OrderDetail>;
   forStaff(orderId: string, venueId: string): Promise<OrderDetail>;
+  forCustomer(orderId: string, customerId: string): Promise<OrderDetail>;
   move(orderId: string, to: string, staff: StaffIdentity, names?: ActorNames): Promise<OrderDetail>;
   cancel(orderId: string, reason: string, staff: StaffIdentity, names?: ActorNames): Promise<OrderDetail>;
 }
@@ -146,6 +147,7 @@ export function createOrderMovesService(deps: {
   return {
     byToken: (orderId, token) => detail(pool, 'id = ? AND tracking_token_hash = ?', [orderId, hashToken(token)]),
     forStaff: (orderId, venueId) => detail(pool, 'id = ? AND venue_id = ?', [orderId, venueId]),
+    forCustomer: (orderId, customerId) => detail(pool, 'id = ? AND customer_id = ?', [orderId, customerId]),
     move: (orderId, to, staff, names = NO_NAMES) => change(orderId, to, staff, null, names),
     cancel: (orderId, reason, staff, names = NO_NAMES) => change(orderId, 'cancelled', staff, reason, names),
   };

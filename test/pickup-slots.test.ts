@@ -87,7 +87,7 @@ describe('GET /api/v1/pickup-slots', () => {
       orders: { list: vi.fn() },
       slots: service(),
       checkout: { quote: vi.fn(), place: vi.fn() },
-      moves: { byToken: vi.fn(), forStaff: vi.fn(), move: vi.fn(), cancel: vi.fn() },
+      moves: { byToken: vi.fn(), forStaff: vi.fn(), forCustomer: vi.fn(), move: vi.fn(), cancel: vi.fn() },
       tracking: {
         currentStatus: vi.fn(),
         changesAfter: vi.fn(),

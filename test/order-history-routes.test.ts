@@ -54,7 +54,7 @@ beforeAll(async () => {
     slots: { free: vi.fn() },
     consoleBoard: { board: vi.fn() } as never,
     checkout: { quote: vi.fn(), place: vi.fn() },
-    moves: { byToken: vi.fn(), forStaff: vi.fn(), move: vi.fn(), cancel: vi.fn() },
+    moves: { byToken: vi.fn(), forStaff: vi.fn(), forCustomer: vi.fn(), move: vi.fn(), cancel: vi.fn() },
     tracking: { currentStatus: vi.fn(), changesAfter: vi.fn(), timeline: vi.fn(), myOrders: vi.fn(), repeat: vi.fn() },
     tickets: {} as never,
     history,
