@@ -58,7 +58,11 @@ function toChange(row: RowDataPacket): StatusChange {
 export function createTrackingService(deps: { pool: DbPool }): TrackingService {
   const { pool } = deps;
 
-  async function latest(orderId: string, column: 'tracking_token_hash' | 'customer_id', value: string): Promise<StatusChange | null> {
+  async function latest(
+    orderId: string,
+    column: 'tracking_token_hash' | 'customer_id',
+    value: string,
+  ): Promise<StatusChange | null> {
     const [orders] = await pool.query<RowDataPacket[]>(
       `SELECT status, placed_at FROM orders WHERE id = ? AND ${column} = ?`,
       [orderId, value],

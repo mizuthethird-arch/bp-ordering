@@ -518,7 +518,9 @@ describe('GET /api/v1/me/orders/{id}', () => {
   it('gives the signed-in customer one of their orders with its lines', async () => {
     const server = app();
     const placed = (await place(server, 'key-d1', `bp_customer=${anna}`)).body;
-    const res = await request(server).get(`/api/v1/me/orders/${String(placed.id)}`).set('Cookie', `bp_customer=${anna}`);
+    const res = await request(server)
+      .get(`/api/v1/me/orders/${String(placed.id)}`)
+      .set('Cookie', `bp_customer=${anna}`);
     expect(res.status).toBe(200);
     expect(res.headers['cache-control']).toBe('no-store');
     expectMatchesOpenApi(res, 'ordering', 'getMeOrder');
@@ -531,7 +533,9 @@ describe('GET /api/v1/me/orders/{id}', () => {
     const beas = (await place(server, 'key-d2', `bp_customer=${bea}`)).body;
     const guest = (await place(server, 'key-d3')).body;
     for (const id of [beas.id, guest.id, 'missing']) {
-      const res = await request(server).get(`/api/v1/me/orders/${String(id)}`).set('Cookie', `bp_customer=${anna}`);
+      const res = await request(server)
+        .get(`/api/v1/me/orders/${String(id)}`)
+        .set('Cookie', `bp_customer=${anna}`);
       expect(res.status).toBe(404);
       expect(res.body.error.code).toBe('not_found');
     }
@@ -565,7 +569,9 @@ describe('GET /api/v1/orders/{id}/events for a signed-in customer', () => {
   ])('answers 404 to %s', async (_label, cookie: () => string) => {
     const server = app();
     const placed = (await place(server, 'key-s2', `bp_customer=${anna}`)).body;
-    const res = await request(server).get(`/api/v1/orders/${String(placed.id)}/events`).set('Cookie', cookie());
+    const res = await request(server)
+      .get(`/api/v1/orders/${String(placed.id)}/events`)
+      .set('Cookie', cookie());
     expect(res.status).toBe(404);
   });
 
