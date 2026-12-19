@@ -271,6 +271,61 @@ describe('POST /api/v1/staff/orders', () => {
   });
 });
 
+describe('GET /api/v1/staff/orders', () => {
+  const list = (server: Server, token = owner) =>
+    request(server).get('/api/v1/staff/orders').set('Cookie', staff(token));
+
+  it('lists the open tickets of the business date with their lines, newest first', async () => {
+    const server = app();
+    const first = await ticketWithLines(server);
+    const second = await openTicket(server, 'open-2', { channel: 'table', table_id: 'mesa-4' });
+    const res = await list(server);
+    expect(res.status).toBe(200);
+    expectMatchesOpenApi(res, 'ordering', 'getStaffOrders');
+    const tickets = (res.body as { tickets: TicketBody[] }).tickets;
+    expect(tickets.map((ticket) => ticket.id)).toEqual([(second.body as TicketBody).id, first.id]);
+    expect(tickets[1]?.lines).toHaveLength(2);
+    expect(tickets[1]?.total_cents).toBe(first.total_cents);
+  });
+
+  it('leaves out paid tickets, pickup orders, other days and other venues', async () => {
+    const server = app();
+    const paid = await openTicket(server, 'open-paid');
+    await move(server, (paid.body as TicketBody).id, 'paid');
+    await insertOrder(db.pool, {
+      venueId: BAR_PRAZA_VENUE_ID,
+      number: '8',
+      date: '2026-11-20',
+      placedAt: '2026-11-20T11:00:00.000Z',
+      totalCents: 100,
+    });
+    await insertOrder(db.pool, {
+      venueId: BAR_PRAZA_VENUE_ID,
+      number: '9',
+      date: '2026-11-19',
+      placedAt: '2026-11-19T11:00:00.000Z',
+      totalCents: 0,
+      channel: 'bar',
+      status: 'open',
+    });
+    await foreignTicket();
+    const res = await list(server);
+    expect((res.body as { tickets: unknown[] }).tickets).toEqual([]);
+  });
+
+  it('answers an empty list when nothing is open', async () => {
+    const res = await list(app());
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ tickets: [] });
+  });
+
+  it('refuses Cocina with 403 forbidden and a caller with no session with 401', async () => {
+    const server = app();
+    expect((await list(server, kitchen)).status).toBe(403);
+    expect((await request(server).get('/api/v1/staff/orders')).status).toBe(401);
+  });
+});
+
 describe('POST /api/v1/orders/:id/items', () => {
   it('adds lines with the price snapshot of the catalog copy and keeps the total', async () => {
     const server = app();
