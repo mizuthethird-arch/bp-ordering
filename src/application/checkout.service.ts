@@ -223,6 +223,7 @@ export function createCheckoutService(deps: CheckoutDeps): CheckoutService {
         locale: input.locale ?? 'es',
         customer_name: input.customer_name,
         customer_phone: input.customer_phone ?? null,
+        tracking_token_hash: hashToken(token),
         items: priced.items.map((item) => ({ variant_id: item.variant_id, name: item.name, qty: item.qty })),
       });
       return {
