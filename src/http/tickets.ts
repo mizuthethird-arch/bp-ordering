@@ -61,6 +61,10 @@ export function registerTicketRoutes(app: Express, deps: TicketRouteDeps): void 
   const itemId = (req: Request) => String(req.params['itemId']);
   const names = (req: Request) => actorNames(req, deps.staffCookie);
 
+  app.get('/api/v1/staff/orders', take, async (_req, res) => {
+    res.json({ tickets: await tickets.listOpen(staffOf(res)) });
+  });
+
   app.post(
     '/api/v1/staff/orders',
     take,

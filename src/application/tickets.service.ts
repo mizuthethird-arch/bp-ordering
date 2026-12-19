@@ -56,6 +56,8 @@ export interface Ticket {
 }
 
 export interface TicketsService {
+  /** The open tickets of the staff member's venue for today's business date, newest first, with their lines. */
+  listOpen(staff: StaffIdentity): Promise<Ticket[]>;
   /** Opens a ticket inside the caller's transaction, so the idempotency key is saved with it. */
   open(tx: PoolConnection, input: OpenTicketInput, staff: StaffIdentity, names: ActorNames): Promise<Ticket>;
   /** Adds priced lines inside the caller's transaction, so the idempotency key is saved with them. */
@@ -189,6 +191,16 @@ export function createTicketsService(deps: TicketsDeps): TicketsService {
   }
 
   return {
+    listOpen: (staff) =>
+      withTransaction(pool, async (tx) => {
+        const [rows] = await tx.query<RowDataPacket[]>(
+          `SELECT id FROM orders WHERE venue_id = ? AND business_date = ? AND status = 'open'
+            ORDER BY placed_at DESC, CAST(number AS UNSIGNED) DESC`,
+          [staff.venueId, businessDate(now())],
+        );
+        return Promise.all(rows.map((row) => readTicket(tx, String(row['id']))));
+      }),
+
     async open(tx, input, staff, names) {
       const id = randomUUID();
       const at = now();

@@ -272,7 +272,8 @@ describe('POST /api/v1/staff/orders', () => {
 });
 
 describe('GET /api/v1/staff/orders', () => {
-  const list = (server: Server, token = owner) => request(server).get('/api/v1/staff/orders').set('Cookie', staff(token));
+  const list = (server: Server, token = owner) =>
+    request(server).get('/api/v1/staff/orders').set('Cookie', staff(token));
 
   it('lists the open tickets of the business date with their lines, newest first', async () => {
     const server = app();
