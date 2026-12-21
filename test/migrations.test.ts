@@ -36,6 +36,7 @@ describe('migrations', () => {
     ['order_sagas', ['order_id', 'step', 'status', 'attempts', 'stock_reserved', 'deadline_at']],
     ['orders', ['paid_cents', 'refunded_cents', 'comped_cents', 'payment_status', 'paid_at']],
     ['order_payment_facts', ['kind', 'fact_id', 'order_id', 'amount_cents']],
+    ['orders', ['discount_cents', 'promotion_id']],
   ])('gives %s its columns', async (table, expected) => {
     expect(await columns(table)).toEqual(expect.arrayContaining(expected));
   });

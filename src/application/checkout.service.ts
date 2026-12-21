@@ -4,6 +4,7 @@ import type { PoolConnection, RowDataPacket } from 'mysql2/promise';
 import { businessDate } from '../domain/business-clock.js';
 import { OrderError } from '../domain/order-state.js';
 import type { CatalogDish } from '../infrastructure/catalog-client.js';
+import type { PromoClient } from '../infrastructure/promo-client.js';
 import { nextNumber } from '../infrastructure/order-counters.js';
 import { findVariants, hasVariants, saveMenu } from '../infrastructure/catalog-variants.repository.js';
 import type { OrderSaga } from './order-saga.js';
@@ -21,6 +22,8 @@ export interface QuoteInput {
   items: CartLine[];
   /** "asap" or a starts_at of GET /pickup-slots. */
   pickup: string;
+  /** A promo code of growth. */
+  promo_code?: string | undefined;
 }
 
 export interface PlaceInput extends QuoteInput {
@@ -44,8 +47,10 @@ export interface QuoteLine {
 export interface OrderQuote {
   items: QuoteLine[];
   subtotal_cents: number;
+  discount_cents: number;
   total_cents: number;
   pickup_at: string;
+  warnings: string[];
 }
 
 export interface PlacedOrder {
@@ -62,7 +67,8 @@ export interface PlacedOrder {
 }
 
 export interface CheckoutService {
-  quote(input: QuoteInput): Promise<OrderQuote>;
+  /** The priced cart; customerId turns on the per-customer limit of a promo code. */
+  quote(input: QuoteInput, customerId?: string | null): Promise<OrderQuote>;
   /** Places the order inside the caller's transaction, so the idempotency key is saved with it. */
   place(tx: PoolConnection, input: PlaceInput, customerId?: string | null): Promise<PlacedOrder>;
 }
@@ -73,6 +79,8 @@ export interface CheckoutDeps {
   saga: Pick<OrderSaga, 'start'>;
   slots: Pick<SlotsService, 'free'>;
   readMenu: () => Promise<CatalogDish[]>;
+  /** Prices promo codes; without it a code is ignored with the warning PROMO_UNAVAILABLE. */
+  promo?: PromoClient;
   now?: () => Date;
 }
 
@@ -125,10 +133,31 @@ export function createCheckoutService(deps: CheckoutDeps): CheckoutService {
     return time.toISOString();
   }
 
-  async function quote(input: QuoteInput): Promise<OrderQuote> {
+  /** What the promo code of the cart takes off: nothing without a code or while growth is down, a 409 when growth refuses it. */
+  async function applyPromo(code: string | undefined, subtotal: number, customerId: string | null) {
+    const none = { discount_cents: 0, promotion_id: null, warnings: [] as string[] };
+    if (code === undefined) return none;
+    const result = deps.promo
+      ? await deps.promo({ code, subtotal_cents: subtotal, customer_id: customerId })
+      : 'unavailable';
+    if (result === 'unavailable') return { ...none, warnings: ['PROMO_UNAVAILABLE'] };
+    if ('refusal' in result) throw new OrderError(409, result.refusal, 'That promo code cannot be used');
+    return { discount_cents: result.discount_cents, promotion_id: result.promotion_id, warnings: [] };
+  }
+
+  async function price(input: QuoteInput, customerId: string | null) {
     const items = await priceLines(input.items);
     const subtotal = items.reduce((sum, item) => sum + item.line_cents, 0);
-    return { items, subtotal_cents: subtotal, total_cents: subtotal, pickup_at: await pickupAt(input.pickup) };
+    const promo = await applyPromo(input.promo_code, subtotal, customerId);
+    const quote: OrderQuote = {
+      items,
+      subtotal_cents: subtotal,
+      discount_cents: promo.discount_cents,
+      total_cents: subtotal - promo.discount_cents,
+      pickup_at: await pickupAt(input.pickup),
+      warnings: promo.warnings,
+    };
+    return { quote, promotion_id: promo.promotion_id };
   }
 
   /** Takes one place of the slot; the CHECK on pickup_slots refuses a place over capacity. */
@@ -153,10 +182,12 @@ export function createCheckoutService(deps: CheckoutDeps): CheckoutService {
   }
 
   return {
-    quote,
+    async quote(input, customerId = null) {
+      return (await price(input, customerId)).quote;
+    },
 
     async place(tx, input, customerId = null) {
-      const priced = await quote(input);
+      const { quote: priced, promotion_id: promotionId } = await price(input, customerId);
       const placedAt = now();
       const date = businessDate(placedAt);
       const pickup = new Date(priced.pickup_at);
@@ -173,8 +204,9 @@ export function createCheckoutService(deps: CheckoutDeps): CheckoutService {
       await tx.query(
         `INSERT INTO orders
            (id, venue_id, number, business_date, channel, status, customer_name, customer_email, locale,
-            pickup_at, is_asap, notes, subtotal_cents, total_cents, tracking_token_hash, placed_at, customer_id, payment_mode)
-         VALUES (?, ?, ?, ?, 'app', 'new', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            pickup_at, is_asap, notes, subtotal_cents, total_cents, tracking_token_hash, placed_at, customer_id, payment_mode,
+            discount_cents, promotion_id)
+         VALUES (?, ?, ?, ?, 'app', 'new', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           id,
           venueId,
@@ -192,6 +224,8 @@ export function createCheckoutService(deps: CheckoutDeps): CheckoutService {
           placedAt,
           customerId,
           input.payment_mode ?? 'at_pickup',
+          priced.discount_cents,
+          promotionId,
         ],
       );
       await tx.query('INSERT INTO order_items (id, order_id, variant_id, name, price_cents, qty, note) VALUES ?', [
@@ -226,6 +260,8 @@ export function createCheckoutService(deps: CheckoutDeps): CheckoutService {
         customer_name: input.customer_name,
         customer_phone: input.customer_phone ?? null,
         tracking_token_hash: hashToken(token),
+        promotion_id: promotionId,
+        discount_cents: priced.discount_cents,
         items: priced.items.map((item) => ({ variant_id: item.variant_id, name: item.name, qty: item.qty })),
       });
       return {

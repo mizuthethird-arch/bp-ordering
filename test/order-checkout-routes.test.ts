@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { createAuth, createLogger, createMemoryStore, byIp, rateLimit, type Broker } from '@barpraza/service-kit';
 import {
   BAR_PRAZA_VENUE_ID,
@@ -12,6 +13,7 @@ import type { RowDataPacket } from 'mysql2';
 import request from 'supertest';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { buildApp } from '../src/app.js';
+import type { PromoClient } from '../src/infrastructure/promo-client.js';
 import { createCheckoutService } from '../src/application/checkout.service.js';
 import { createOrderMovesService } from '../src/application/order-moves.service.js';
 import { createSlotsService } from '../src/application/slots.service.js';
@@ -62,7 +64,8 @@ beforeEach(async () => {
   await saveMenu(db.pool, [dish(), tortilla()]);
 });
 
-const app = () => {
+const promoRefusing = vi.fn().mockResolvedValue({ refusal: 'promo_expired' });
+const app = (promo?: PromoClient) => {
   const slots = createSlotsService({ pool: db.pool, venueId: BAR_PRAZA_VENUE_ID, readRules: vi.fn(), now });
   return buildApp({
     serviceName: 'bp-ordering',
@@ -77,6 +80,7 @@ const app = () => {
       saga: { start: startSaga },
       slots,
       readMenu: vi.fn(),
+      ...(promo === undefined ? {} : { promo }),
       now,
     }),
     moves: createOrderMovesService({ pool: db.pool, now }),
@@ -123,6 +127,48 @@ describe('POST /api/v1/orders/quote', () => {
     const res = await request(app()).post('/api/v1/orders/quote').send(body);
     expect(res.status).toBe(400);
     expect(res.body.error.code).toBe('validation_error');
+  });
+
+  it('answers 409 with the refusal of a promo code and takes the code in a body that matches the contract', async () => {
+    const res = await request(app())
+      .post('/api/v1/orders/quote')
+      .send({ ...cart, promo_code: 'VERANO10' });
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ discount_cents: 0, warnings: ['PROMO_UNAVAILABLE'] });
+    expectMatchesOpenApi(res, 'ordering', 'postOrdersQuote');
+    const refused = await request(app(promoRefusing))
+      .post('/api/v1/orders/quote')
+      .send({ ...cart, promo_code: 'OLD' });
+    expect(refused.status).toBe(409);
+    expect(refused.body.error.code).toBe('promo_expired');
+  });
+
+  it('answers 400 for an empty or too long promo code', async () => {
+    for (const promo_code of ['', '   ', 'x'.repeat(41)]) {
+      expect(
+        (
+          await request(app())
+            .post('/api/v1/orders/quote')
+            .send({ ...cart, promo_code })
+        ).status,
+      ).toBe(400);
+    }
+  });
+
+  it('asks growth with the customer of the session when there is one', async () => {
+    const ask = vi.fn().mockResolvedValue({ promotion_id: 'p-1', discount_cents: 100 });
+    const customer = randomUUID();
+    const token = await jwks.signCustomerToken({ sub: customer });
+    const res = await request(app(ask))
+      .post('/api/v1/orders/quote')
+      .set('Cookie', `bp_customer=${token}`)
+      .send({ ...cart, promo_code: 'X' });
+    expect(res.body.discount_cents).toBe(100);
+    expect(ask).toHaveBeenCalledWith(expect.objectContaining({ customer_id: customer }));
+    await request(app(ask))
+      .post('/api/v1/orders/quote')
+      .send({ ...cart, promo_code: 'X' });
+    expect(ask).toHaveBeenLastCalledWith(expect.objectContaining({ customer_id: null }));
   });
 
   it('answers 409 product_unavailable for an unknown variant', async () => {

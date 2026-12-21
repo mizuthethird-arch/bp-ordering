@@ -32,6 +32,7 @@ import { createPaymentRequests } from './infrastructure/payment-adapters.js';
 import { stockFor } from './infrastructure/stock-adapters.js';
 import { createCatalogClient } from './infrastructure/catalog-client.js';
 import { createVenueClient } from './infrastructure/venue-client.js';
+import { createPromoClient } from './infrastructure/promo-client.js';
 
 const config = loadOrderingConfig();
 const logger = createLogger(config.LOG_LEVEL);
@@ -73,7 +74,14 @@ const app = buildApp({
   orders: createOrdersService({ pool }),
   consoleBoard: createConsoleBoardService({ pool }),
   slots,
-  checkout: createCheckoutService({ pool, venueId: config.VENUE_ID, saga, slots, readMenu: catalog.readMenu }),
+  checkout: createCheckoutService({
+    pool,
+    venueId: config.VENUE_ID,
+    saga,
+    slots,
+    readMenu: catalog.readMenu,
+    promo: createPromoClient({ growthUrl: config.GROWTH_URL, getServiceToken: auth.getServiceToken }),
+  }),
   moves: createOrderMovesService({ pool, stock: stockFor(config.INVENTORY_RESERVE, config.VENUE_ID) }),
   tracking: createTrackingService({ pool }),
   tickets: createTicketsService({ pool, readMenu: catalog.readMenu }),
