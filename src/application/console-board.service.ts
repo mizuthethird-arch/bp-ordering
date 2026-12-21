@@ -52,7 +52,7 @@ interface LineRow extends RowDataPacket {
   note: string | null;
 }
 
-/** The live board of the bar console: today's pickup orders still owed to a customer, by column. */
+/** The live board of the bar console: today's pickup orders still owed to a customer, by column. An online order shows once paid. */
 export function createConsoleBoardService(deps: { pool: DbPool; now?: () => Date }): ConsoleBoardService {
   const now = deps.now ?? ((): Date => new Date());
 
@@ -64,6 +64,7 @@ export function createConsoleBoardService(deps: { pool: DbPool; now?: () => Date
         `SELECT id, number, channel, status, customer_name, is_asap, pickup_at, placed_at, total_cents
            FROM orders
           WHERE venue_id = ? AND business_date = ? AND status IN (?)
+            AND id NOT IN (SELECT order_id FROM order_sagas WHERE step = 'awaiting_payment' AND status = 'running')
           ORDER BY placed_at, id`,
         [venueId, date, BOARD_COLUMNS],
       );

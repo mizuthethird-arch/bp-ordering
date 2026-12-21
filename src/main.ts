@@ -28,7 +28,7 @@ import { loadOrderingConfig } from './config.js';
 import { consumeEvents } from './consumers/events.js';
 import { consumePayments } from './consumers/payments.js';
 import { consumeSagaReplies } from './consumers/saga-replies.js';
-import { payAtPickup } from './infrastructure/payment-adapters.js';
+import { createPaymentRequests } from './infrastructure/payment-adapters.js';
 import { stockFor } from './infrastructure/stock-adapters.js';
 import { createCatalogClient } from './infrastructure/catalog-client.js';
 import { createVenueClient } from './infrastructure/venue-client.js';
@@ -58,7 +58,8 @@ const saga = createOrderSaga({
   pool,
   venueId: config.VENUE_ID,
   stock: stockFor(config.INVENTORY_RESERVE, config.VENUE_ID),
-  payment: payAtPickup,
+  payment: createPaymentRequests({ venueId: config.VENUE_ID }),
+  onlinePaymentTimeoutMs: config.ONLINE_PAYMENT_TIMEOUT_SECONDS * 1000,
 });
 const placeLimit = rateLimit(createValkeyStore(valkey), [
   { name: 'orders-place-ip', limit: config.ORDERS_PER_IP_PER_HOUR, windowMs: 3_600_000, key: byIp },
@@ -109,6 +110,7 @@ const paymentEvents = await consumePayments({
   broker,
   pool,
   payments: createOrderPayments(),
+  saga,
   onError: (error) => logger.error({ err: error }, 'payment event failed'),
 });
 const sweeper = saga.startSweeper(config.SAGA_SWEEP_MS, (error) => logger.error({ err: error }, 'saga sweep failed'));

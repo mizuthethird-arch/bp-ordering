@@ -45,6 +45,7 @@ describe('payments consumer', () => {
       broker,
       pool: db.pool,
       payments: createOrderPayments(),
+      saga: { onPaymentReply: vi.fn().mockResolvedValue(undefined) },
       onError: vi.fn(),
     });
     const payments = createOutbox({ producer: 'payments', venueId: BAR_PRAZA_VENUE_ID });
@@ -79,6 +80,52 @@ describe('payments consumer', () => {
     await db.pool.query('UPDATE outbox SET published_at = NULL WHERE type LIKE ?', ['payment.%']);
     await new Promise((resolve) => setTimeout(resolve, 2000));
     expect(await read()).toMatchObject({ status: 'paid', paid_cents: 800, comped_cents: 200 });
+    await relay.stop();
+    await consumer.stop();
+  });
+
+  it('hands online payment results to the order saga: succeeded as ok, failed as not ok', async () => {
+    const id = await insertOrder(db.pool, {
+      venueId: BAR_PRAZA_VENUE_ID,
+      number: '8',
+      date: '2026-11-20',
+      placedAt: '2026-11-20T12:00:00.000Z',
+      totalCents: 1000,
+    });
+    const onPaymentReply = vi.fn().mockResolvedValue(undefined);
+    const consumer = await consumePayments({
+      broker,
+      pool: db.pool,
+      payments: createOrderPayments(),
+      saga: { onPaymentReply },
+      onError: vi.fn(),
+      queue: 'ordering.payments.saga-test',
+    });
+    const payments = createOutbox({ producer: 'payments', venueId: BAR_PRAZA_VENUE_ID });
+    await withTransaction(db.pool, async (tx) => {
+      await payments.enqueue(tx, 'payment.succeeded', {
+        payment_id: 'pay-9',
+        order_id: id,
+        method: 'bizum',
+        amount_cents: 1000,
+      });
+      await payments.enqueue(tx, 'payment.failed', { payment_id: 'ses-9', order_id: id, reason: null });
+    });
+    const relay = createRelay({ pool: db.pool, broker, onError: vi.fn() });
+    relay.start();
+    await vi.waitFor(() => expect(onPaymentReply).toHaveBeenCalledTimes(2), { timeout: 60_000 });
+    expect(onPaymentReply).toHaveBeenCalledWith(expect.anything(), {
+      order_id: id,
+      ok: true,
+      payment_id: 'pay-9',
+      amount_cents: 1000,
+    });
+    expect(onPaymentReply).toHaveBeenCalledWith(expect.anything(), {
+      order_id: id,
+      ok: false,
+      payment_id: 'ses-9',
+      amount_cents: 0,
+    });
     await relay.stop();
     await consumer.stop();
   });

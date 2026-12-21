@@ -87,6 +87,17 @@ describe('console board', () => {
     expect(await board()).toEqual({ business_date: '2026-11-09', new: [], preparing: [], ready: [] });
   });
 
+  it('leaves out an online order still waiting for its payment', async () => {
+    const id = await order('#online');
+    await pool.query(
+      "INSERT INTO order_sagas (order_id, step, status, deadline_at) VALUES (?, 'awaiting_payment', 'running', NOW())",
+      [id],
+    );
+    expect((await board()).new).toEqual([]);
+    await pool.query("UPDATE order_sagas SET step = 'done', status = 'done' WHERE order_id = ?", [id]);
+    expect((await board()).new).toHaveLength(1);
+  });
+
   it('after midnight still shows the open business day', async () => {
     await order('#5', { date: '2026-11-09', placedAt: '2026-11-09T23:50:00+01:00' });
     const body = await board('2026-11-10T00:30:00+01:00');

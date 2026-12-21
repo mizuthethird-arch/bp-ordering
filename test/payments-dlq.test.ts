@@ -37,6 +37,7 @@ describe('payments consumer failures', () => {
       broker,
       pool: db.pool,
       payments: createOrderPayments(),
+      saga: { onPaymentReply: vi.fn().mockResolvedValue(undefined) },
       onError,
       queue: 'ordering.payments.dlq-test',
       retryDelaysMs: [50, 50, 50, 50],

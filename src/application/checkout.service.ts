@@ -29,6 +29,7 @@ export interface PlaceInput extends QuoteInput {
   customer_phone?: string | undefined;
   notes?: string | undefined;
   locale?: 'es' | 'gl' | undefined;
+  payment_mode?: 'at_pickup' | 'online' | undefined;
 }
 
 export interface QuoteLine {
@@ -172,8 +173,8 @@ export function createCheckoutService(deps: CheckoutDeps): CheckoutService {
       await tx.query(
         `INSERT INTO orders
            (id, venue_id, number, business_date, channel, status, customer_name, customer_email, locale,
-            pickup_at, is_asap, notes, subtotal_cents, total_cents, tracking_token_hash, placed_at, customer_id)
-         VALUES (?, ?, ?, ?, 'app', 'new', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            pickup_at, is_asap, notes, subtotal_cents, total_cents, tracking_token_hash, placed_at, customer_id, payment_mode)
+         VALUES (?, ?, ?, ?, 'app', 'new', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           id,
           venueId,
@@ -190,6 +191,7 @@ export function createCheckoutService(deps: CheckoutDeps): CheckoutService {
           hashToken(token),
           placedAt,
           customerId,
+          input.payment_mode ?? 'at_pickup',
         ],
       );
       await tx.query('INSERT INTO order_items (id, order_id, variant_id, name, price_cents, qty, note) VALUES ?', [

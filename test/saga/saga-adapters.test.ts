@@ -2,7 +2,7 @@ import { withTransaction } from '@barpraza/service-kit';
 import { BAR_PRAZA_VENUE_ID, startMysql, type MysqlHandle, type TestDatabase } from '@barpraza/testing';
 import type { RowDataPacket } from 'mysql2';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { payAtPickup } from '../../src/infrastructure/payment-adapters.js';
+import { createPaymentRequests } from '../../src/infrastructure/payment-adapters.js';
 import { alwaysReservedStock, createInventoryStock, stockFor } from '../../src/infrastructure/stock-adapters.js';
 
 let mysql: MysqlHandle;
@@ -58,10 +58,42 @@ describe('stock adapters', () => {
 });
 
 describe('payment adapter', () => {
-  it('skips payment for pay-at-pickup orders and refuses online ones until payments exist', async () => {
+  const payments = createPaymentRequests({ venueId: BAR_PRAZA_VENUE_ID });
+
+  it('takes nothing for pay-at-pickup orders and writes no command', async () => {
     await withTransaction(db.pool, async (tx) => {
-      expect(await payAtPickup.take(tx, 'ord-1', 'at_pickup')).toBe(true);
-      expect(await payAtPickup.take(tx, 'ord-1', 'online')).toBe(false);
+      expect(await payments.take(tx, 'ord-1', 'at_pickup', 2200)).toBe('paid');
     });
+    expect(await outbox()).toEqual([]);
+  });
+
+  it('asks payments for an online session of the order total and waits', async () => {
+    await withTransaction(db.pool, async (tx) => {
+      expect(await payments.take(tx, 'ord-1', 'online', 2200)).toBe('waiting');
+    });
+    expect(await outbox()).toEqual([{ type: 'payment.requested', data: { order_id: 'ord-1', amount_cents: 2200 } }]);
+  });
+
+  it('refuses a payment mode it does not know', async () => {
+    await withTransaction(db.pool, async (tx) => {
+      expect(await payments.take(tx, 'ord-1', 'cheque', 2200)).toBe('failed');
+    });
+  });
+
+  it('asks payments to give an online payment back', async () => {
+    await withTransaction(db.pool, (tx) =>
+      payments.refund(tx, {
+        order_id: 'ord-1',
+        payment_id: 'pay-1',
+        amount_cents: 2200,
+        reason: 'payment_after_cancel',
+      }),
+    );
+    expect(await outbox()).toEqual([
+      {
+        type: 'payment.refund_requested',
+        data: { order_id: 'ord-1', payment_id: 'pay-1', amount_cents: 2200, reason: 'payment_after_cancel' },
+      },
+    ]);
   });
 });
