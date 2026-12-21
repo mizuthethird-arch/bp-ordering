@@ -27,9 +27,10 @@ const stock: StockPort = {
   }),
 };
 const payment: PaymentPort = {
+  refund: vi.fn(async () => undefined),
   take: vi.fn(async (_tx, orderId: string) => {
     calls.push(`pay ${orderId}`);
-    return paid;
+    return paid ? 'paid' : 'failed';
   }),
 };
 

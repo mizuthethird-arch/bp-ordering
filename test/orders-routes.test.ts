@@ -137,6 +137,10 @@ describe('config', () => {
   it('reads the settings, with the staff cookie of identity and 20 orders per address an hour by default', () => {
     expect(loadOrderingConfig(env).STAFF_COOKIE).toBe('__Host-bp_s_at');
     expect(loadOrderingConfig(env).ORDERS_PER_IP_PER_HOUR).toBe(20);
+    expect(loadOrderingConfig(env).ONLINE_PAYMENT_TIMEOUT_SECONDS).toBe(900);
+    expect(loadOrderingConfig({ ...env, ONLINE_PAYMENT_TIMEOUT_SECONDS: '60' }).ONLINE_PAYMENT_TIMEOUT_SECONDS).toBe(
+      60,
+    );
   });
 
   it('refuses to start without the key address', () => {

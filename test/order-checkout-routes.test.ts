@@ -147,6 +147,18 @@ describe('POST /api/v1/orders', () => {
     expect(rows[0]?.['n']).toBe(1);
   });
 
+  it('takes payment_mode online and refuses a mode it does not know', async () => {
+    const server = app();
+    const online = await placeWith(server, 'key-online', { ...order, payment_mode: 'online' });
+    expect(online.status).toBe(201);
+    const [rows] = await db.pool.query<RowDataPacket[]>('SELECT payment_mode FROM orders WHERE id = ?', [
+      online.body.id,
+    ]);
+    expect(rows[0]?.['payment_mode']).toBe('online');
+    const bad = await placeWith(server, 'key-cheque', { ...order, payment_mode: 'cheque' });
+    expect(bad.status).toBe(400);
+  });
+
   it('answers 422 idempotency_key_reused for the same key with another body, and 400 without a key', async () => {
     const server = app();
     await placeWith(server, 'key-2');

@@ -166,6 +166,17 @@ describe('place', () => {
     ]);
   });
 
+  it('stores how the customer pays, at the counter unless they chose online', async () => {
+    const counter = await place();
+    const online = await place(cart({ payment_mode: 'online' }));
+    const [rows] = await db.pool.query<RowDataPacket[]>('SELECT id, payment_mode FROM orders WHERE id IN (?, ?)', [
+      counter.id,
+      online.id,
+    ]);
+    const modes = Object.fromEntries(rows.map((row) => [String(row['id']), row['payment_mode']]));
+    expect(modes).toEqual({ [counter.id]: 'at_pickup', [online.id]: 'online' });
+  });
+
   it('saves nothing when the saga cannot start', async () => {
     startSaga.mockRejectedValueOnce(new Error('saga down'));
     await expect(place()).rejects.toThrow('saga down');
