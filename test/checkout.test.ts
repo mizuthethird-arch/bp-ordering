@@ -234,6 +234,8 @@ describe('place', () => {
             customer_name: 'Ana',
             customer_phone: '+34 600 111 222',
             tracking_token_hash: createHash('sha256').update(placed.tracking_token).digest('hex'),
+            promotion_id: null,
+            discount_cents: 0,
             items: placed.items.map((item) => ({ variant_id: item.variant_id, name: item.name, qty: item.qty })),
           },
         }),
