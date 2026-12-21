@@ -138,6 +138,8 @@ describe('config', () => {
     expect(loadOrderingConfig(env).STAFF_COOKIE).toBe('__Host-bp_s_at');
     expect(loadOrderingConfig(env).ORDERS_PER_IP_PER_HOUR).toBe(20);
     expect(loadOrderingConfig(env).ONLINE_PAYMENT_TIMEOUT_SECONDS).toBe(900);
+    expect(loadOrderingConfig(env).GROWTH_URL).toBe('http://growth:3000');
+    expect(loadOrderingConfig({ ...env, GROWTH_URL: 'http://g:1' }).GROWTH_URL).toBe('http://g:1');
     expect(loadOrderingConfig({ ...env, ONLINE_PAYMENT_TIMEOUT_SECONDS: '60' }).ONLINE_PAYMENT_TIMEOUT_SECONDS).toBe(
       60,
     );

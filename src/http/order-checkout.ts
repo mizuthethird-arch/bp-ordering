@@ -23,6 +23,7 @@ const cartLine = z.strictObject({
 const quoteSchema = z.strictObject({
   items: z.array(cartLine).min(1).max(30),
   pickup: z.string().min(1).max(40),
+  promo_code: z.string().trim().min(1).max(40).optional(),
 });
 
 const placeSchema = quoteSchema.extend({
@@ -103,8 +104,9 @@ export function registerOrderCheckoutRoutes(app: Express, deps: OrderCheckoutDep
     next();
   };
 
-  app.post('/api/v1/orders/quote', async (req, res) => {
-    res.json(await checkout.quote(parse(quoteSchema, req.body)));
+  app.post('/api/v1/orders/quote', optionalCustomer, async (req, res) => {
+    const customer = res.locals['customer'] as CustomerIdentity | undefined;
+    res.json(await checkout.quote(parse(quoteSchema, req.body), customer?.userId ?? null));
   });
 
   app.post(

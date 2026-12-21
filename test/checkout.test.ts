@@ -6,6 +6,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import { createCheckoutService, type CheckoutService, type PlaceInput } from '../src/application/checkout.service.js';
 import { createSlotsService } from '../src/application/slots.service.js';
 import { OrderError } from '../src/domain/order-state.js';
+import type { PromoClient } from '../src/infrastructure/promo-client.js';
 import { saveMenu } from '../src/infrastructure/catalog-variants.repository.js';
 import { saveRules } from '../src/infrastructure/venue-rules.repository.js';
 import { PULPO_ENTERA, PULPO_MEDIA, TORTILLA_PINCHO, dish, tortilla } from './catalog-fixtures.js';
@@ -44,7 +45,7 @@ beforeEach(async () => {
   readMenu.mockReset().mockResolvedValue([dish(), tortilla()]);
 });
 
-const service = (): CheckoutService => {
+const service = (promo?: PromoClient): CheckoutService => {
   const clock = () => now;
   const slots = createSlotsService({ pool: db.pool, venueId: BAR_PRAZA_VENUE_ID, readRules: vi.fn(), now: clock });
   return createCheckoutService({
@@ -53,6 +54,7 @@ const service = (): CheckoutService => {
     saga: { start: startSaga },
     slots,
     readMenu,
+    ...(promo === undefined ? {} : { promo }),
     now: clock,
   });
 };
@@ -98,8 +100,10 @@ describe('quote', () => {
         },
       ],
       subtotal_cents: 2550,
+      discount_cents: 0,
       total_cents: 2550,
       pickup_at: '2026-11-20T12:30:00.000Z',
+      warnings: [],
     });
   });
 
@@ -310,5 +314,66 @@ describe('place', () => {
     });
     const error = await refusal(withTransaction(db.pool, (tx) => checkout.place(tx, cart())));
     expect(error.code).toBe('slot_full');
+  });
+});
+
+describe('promo codes', () => {
+  const GUEST_ORDER = 1;
+  const promo = (result: Awaited<ReturnType<PromoClient>>) => vi.fn<PromoClient>().mockResolvedValue(result);
+  const row = async () => {
+    const [rows] = await db.pool.query<RowDataPacket[]>(
+      'SELECT subtotal_cents, discount_cents, total_cents, promotion_id FROM orders',
+    );
+    return rows[GUEST_ORDER - 1];
+  };
+
+  it('takes the discount off the total and asks growth with the subtotal and the customer', async () => {
+    const ask = promo({ promotion_id: 'p-1', discount_cents: 255 });
+    const quote = await service(ask).quote(cart({ promo_code: 'VERANO10' }), 'c-1');
+    expect(quote).toMatchObject({ subtotal_cents: 2550, discount_cents: 255, total_cents: 2295, warnings: [] });
+    expect(ask).toHaveBeenCalledWith({ code: 'VERANO10', subtotal_cents: 2550, customer_id: 'c-1' });
+  });
+
+  it('does not ask growth for a cart without a code', async () => {
+    const ask = promo({ promotion_id: 'p-1', discount_cents: 1 });
+    expect((await service(ask).quote(cart())).discount_cents).toBe(0);
+    expect(ask).not.toHaveBeenCalled();
+  });
+
+  it.each(['promo_invalid', 'promo_expired', 'promo_used_up', 'promo_min_basket'])('refuses with 409 %s', async (code) => {
+    const error = await refusal(service(promo({ refusal: code })).quote(cart({ promo_code: 'X' })));
+    expect([error.status, error.code]).toEqual([409, code]);
+  });
+
+  it('ignores the code with a warning while growth is down or no client is wired', async () => {
+    for (const checkout of [service(promo('unavailable')), service()]) {
+      const quote = await checkout.quote(cart({ promo_code: 'X' }));
+      expect(quote).toMatchObject({ discount_cents: 0, total_cents: 2550, warnings: ['PROMO_UNAVAILABLE'] });
+    }
+  });
+
+  it('stores the discount and the promotion on the order and tells growth in order.created', async () => {
+    const placed = await withTransaction(db.pool, (tx) =>
+      service(promo({ promotion_id: 'p-1', discount_cents: 255 })).place(tx, cart({ promo_code: 'X' }), 'c-1'),
+    );
+    expect(placed.total_cents).toBe(2295);
+    expect(await row()).toMatchObject({ subtotal_cents: 2550, discount_cents: 255, total_cents: 2295, promotion_id: 'p-1' });
+    const [events] = await db.pool.query<RowDataPacket[]>("SELECT payload FROM outbox WHERE type = 'order.created'");
+    const payload = events[0]?.['payload'];
+    const data = (typeof payload === 'string' ? JSON.parse(payload) : payload).data;
+    expect(data).toMatchObject({ promotion_id: 'p-1', discount_cents: 255, total_cents: 2295 });
+  });
+
+  it('places the order at full price with no promotion while growth is down', async () => {
+    await withTransaction(db.pool, (tx) => service(promo('unavailable')).place(tx, cart({ promo_code: 'X' })));
+    expect(await row()).toMatchObject({ discount_cents: 0, total_cents: 2550, promotion_id: null });
+  });
+
+  it('places no order when growth refuses the code', async () => {
+    const error = await refusal(
+      withTransaction(db.pool, (tx) => service(promo({ refusal: 'promo_expired' })).place(tx, cart({ promo_code: 'X' }))),
+    );
+    expect(error.code).toBe('promo_expired');
+    expect(await row()).toBeUndefined();
   });
 });

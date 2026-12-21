@@ -1,0 +1,3 @@
+ALTER TABLE orders
+  ADD COLUMN discount_cents INT UNSIGNED NOT NULL DEFAULT 0,
+  ADD COLUMN promotion_id   CHAR(36)     NULL;
