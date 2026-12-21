@@ -4,7 +4,8 @@ import { createPromoClient } from '../src/infrastructure/promo-client.js';
 const input = { code: 'VERANO10', subtotal_cents: 2000, customer_id: null };
 const getServiceToken = vi.fn().mockResolvedValue('service-token');
 const client = () => createPromoClient({ growthUrl: 'http://growth:3000', getServiceToken });
-const answer = (status: number, body: unknown) => vi.fn().mockResolvedValue(new Response(JSON.stringify(body), { status }));
+const answer = (status: number, body: unknown) =>
+  vi.fn().mockResolvedValue(new Response(JSON.stringify(body), { status }));
 
 afterEach(() => vi.unstubAllGlobals());
 

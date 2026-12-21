@@ -137,7 +137,9 @@ export function createCheckoutService(deps: CheckoutDeps): CheckoutService {
   async function applyPromo(code: string | undefined, subtotal: number, customerId: string | null) {
     const none = { discount_cents: 0, promotion_id: null, warnings: [] as string[] };
     if (code === undefined) return none;
-    const result = deps.promo ? await deps.promo({ code, subtotal_cents: subtotal, customer_id: customerId }) : 'unavailable';
+    const result = deps.promo
+      ? await deps.promo({ code, subtotal_cents: subtotal, customer_id: customerId })
+      : 'unavailable';
     if (result === 'unavailable') return { ...none, warnings: ['PROMO_UNAVAILABLE'] };
     if ('refusal' in result) throw new OrderError(409, result.refusal, 'That promo code cannot be used');
     return { discount_cents: result.discount_cents, promotion_id: result.promotion_id, warnings: [] };

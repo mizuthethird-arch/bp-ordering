@@ -130,18 +130,28 @@ describe('POST /api/v1/orders/quote', () => {
   });
 
   it('answers 409 with the refusal of a promo code and takes the code in a body that matches the contract', async () => {
-    const res = await request(app()).post('/api/v1/orders/quote').send({ ...cart, promo_code: 'VERANO10' });
+    const res = await request(app())
+      .post('/api/v1/orders/quote')
+      .send({ ...cart, promo_code: 'VERANO10' });
     expect(res.status).toBe(200);
     expect(res.body).toMatchObject({ discount_cents: 0, warnings: ['PROMO_UNAVAILABLE'] });
     expectMatchesOpenApi(res, 'ordering', 'postOrdersQuote');
-    const refused = await request(app(promoRefusing)).post('/api/v1/orders/quote').send({ ...cart, promo_code: 'OLD' });
+    const refused = await request(app(promoRefusing))
+      .post('/api/v1/orders/quote')
+      .send({ ...cart, promo_code: 'OLD' });
     expect(refused.status).toBe(409);
     expect(refused.body.error.code).toBe('promo_expired');
   });
 
   it('answers 400 for an empty or too long promo code', async () => {
     for (const promo_code of ['', '   ', 'x'.repeat(41)]) {
-      expect((await request(app()).post('/api/v1/orders/quote').send({ ...cart, promo_code })).status).toBe(400);
+      expect(
+        (
+          await request(app())
+            .post('/api/v1/orders/quote')
+            .send({ ...cart, promo_code })
+        ).status,
+      ).toBe(400);
     }
   });
 
@@ -149,10 +159,15 @@ describe('POST /api/v1/orders/quote', () => {
     const ask = vi.fn().mockResolvedValue({ promotion_id: 'p-1', discount_cents: 100 });
     const customer = randomUUID();
     const token = await jwks.signCustomerToken({ sub: customer });
-    const res = await request(app(ask)).post('/api/v1/orders/quote').set('Cookie', `bp_customer=${token}`).send({ ...cart, promo_code: 'X' });
+    const res = await request(app(ask))
+      .post('/api/v1/orders/quote')
+      .set('Cookie', `bp_customer=${token}`)
+      .send({ ...cart, promo_code: 'X' });
     expect(res.body.discount_cents).toBe(100);
     expect(ask).toHaveBeenCalledWith(expect.objectContaining({ customer_id: customer }));
-    await request(app(ask)).post('/api/v1/orders/quote').send({ ...cart, promo_code: 'X' });
+    await request(app(ask))
+      .post('/api/v1/orders/quote')
+      .send({ ...cart, promo_code: 'X' });
     expect(ask).toHaveBeenLastCalledWith(expect.objectContaining({ customer_id: null }));
   });
 

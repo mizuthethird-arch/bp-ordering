@@ -340,10 +340,13 @@ describe('promo codes', () => {
     expect(ask).not.toHaveBeenCalled();
   });
 
-  it.each(['promo_invalid', 'promo_expired', 'promo_used_up', 'promo_min_basket'])('refuses with 409 %s', async (code) => {
-    const error = await refusal(service(promo({ refusal: code })).quote(cart({ promo_code: 'X' })));
-    expect([error.status, error.code]).toEqual([409, code]);
-  });
+  it.each(['promo_invalid', 'promo_expired', 'promo_used_up', 'promo_min_basket'])(
+    'refuses with 409 %s',
+    async (code) => {
+      const error = await refusal(service(promo({ refusal: code })).quote(cart({ promo_code: 'X' })));
+      expect([error.status, error.code]).toEqual([409, code]);
+    },
+  );
 
   it('ignores the code with a warning while growth is down or no client is wired', async () => {
     for (const checkout of [service(promo('unavailable')), service()]) {
@@ -357,7 +360,12 @@ describe('promo codes', () => {
       service(promo({ promotion_id: 'p-1', discount_cents: 255 })).place(tx, cart({ promo_code: 'X' }), 'c-1'),
     );
     expect(placed.total_cents).toBe(2295);
-    expect(await row()).toMatchObject({ subtotal_cents: 2550, discount_cents: 255, total_cents: 2295, promotion_id: 'p-1' });
+    expect(await row()).toMatchObject({
+      subtotal_cents: 2550,
+      discount_cents: 255,
+      total_cents: 2295,
+      promotion_id: 'p-1',
+    });
     const [events] = await db.pool.query<RowDataPacket[]>("SELECT payload FROM outbox WHERE type = 'order.created'");
     const payload = events[0]?.['payload'];
     const data = (typeof payload === 'string' ? JSON.parse(payload) : payload).data;
@@ -371,7 +379,9 @@ describe('promo codes', () => {
 
   it('places no order when growth refuses the code', async () => {
     const error = await refusal(
-      withTransaction(db.pool, (tx) => service(promo({ refusal: 'promo_expired' })).place(tx, cart({ promo_code: 'X' }))),
+      withTransaction(db.pool, (tx) =>
+        service(promo({ refusal: 'promo_expired' })).place(tx, cart({ promo_code: 'X' })),
+      ),
     );
     expect(error.code).toBe('promo_expired');
     expect(await row()).toBeUndefined();
