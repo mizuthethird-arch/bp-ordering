@@ -15,6 +15,7 @@ let mysql: MysqlHandle;
 let db: TestDatabase;
 let now: Date;
 let released: string[];
+let number = 0;
 
 const stock: StockPort = {
   reserve: () => Promise.resolve('reserved'),
@@ -52,17 +53,17 @@ const saga = (): OrderSaga =>
 async function onlineOrder(mode = 'online'): Promise<string> {
   const id = await insertOrder(db.pool, {
     venueId: BAR_PRAZA_VENUE_ID,
-    number: '1',
+    number: String(++number),
     date: '2026-12-09',
     placedAt: now.toISOString(),
     totalCents: 2200,
     pickupAt: PICKUP,
   });
   await db.pool.query('UPDATE orders SET payment_mode = ? WHERE id = ?', [mode, id]);
-  await db.pool.query('INSERT INTO pickup_slots (venue_id, starts_at, capacity, reserved) VALUES (?, ?, 4, 1)', [
-    BAR_PRAZA_VENUE_ID,
-    new Date(PICKUP),
-  ]);
+  await db.pool.query(
+    'INSERT INTO pickup_slots (venue_id, starts_at, capacity, reserved) VALUES (?, ?, 4, 1) ON DUPLICATE KEY UPDATE reserved = reserved + 1',
+    [BAR_PRAZA_VENUE_ID, new Date(PICKUP)],
+  );
   await withTransaction(db.pool, (tx) => saga().start(tx, id, LINES));
   return id;
 }
