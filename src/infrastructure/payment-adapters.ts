@@ -1,6 +1,18 @@
+import { createOutbox } from '@barpraza/service-kit';
 import type { PaymentPort } from '../ports/payment.js';
 
-/** Orders are paid at the counter, so there is nothing to take; online payment arrives with bp-payments. */
-export const payAtPickup: PaymentPort = {
-  take: (_tx, _orderId, paymentMode) => Promise.resolve(paymentMode === 'at_pickup'),
-};
+/** Pay-at-pickup orders need nothing now; online orders ask bp-payments for a session through the outbox and wait. */
+export function createPaymentRequests(settings: { venueId: string }): PaymentPort {
+  const outbox = createOutbox({ producer: 'ordering', venueId: settings.venueId });
+  return {
+    async take(tx, orderId, paymentMode, amountCents) {
+      if (paymentMode === 'at_pickup') return 'paid';
+      if (paymentMode !== 'online') return 'failed';
+      await outbox.enqueue(tx, 'payment.requested', { order_id: orderId, amount_cents: amountCents });
+      return 'waiting';
+    },
+    async refund(tx, request) {
+      await outbox.enqueue(tx, 'payment.refund_requested', request);
+    },
+  };
+}

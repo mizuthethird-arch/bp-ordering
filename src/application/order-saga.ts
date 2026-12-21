@@ -11,10 +11,19 @@ export interface StockReply {
   missing: string[];
 }
 
+/** The result of an online payment, from payment.succeeded (ok) or payment.failed. */
+export interface PaymentReply {
+  order_id: string;
+  ok: boolean;
+  payment_id: string;
+  amount_cents: number;
+}
+
 export interface OrderSaga {
   /** Runs inside the transaction that placed the order, so a saga exists for every order. */
   start(tx: PoolConnection, orderId: string, lines: StockLine[]): Promise<void>;
   onStockReply(tx: PoolConnection, reply: StockReply): Promise<void>;
+  onPaymentReply(tx: PoolConnection, reply: PaymentReply): Promise<void>;
   /** Fails every saga whose step passed its deadline. Returns how many failed. */
   sweep(): Promise<number>;
   startSweeper(everyMs: number, onError: (error: unknown) => void): { stop(): Promise<void> };
@@ -25,30 +34,39 @@ export interface OrderSagaDeps {
   venueId: string;
   stock: StockPort;
   payment: PaymentPort;
+  /** How long an online order waits for its payment; 15 minutes when left out. */
+  onlinePaymentTimeoutMs?: number;
   now?: () => Date;
 }
 
 interface SagaRow {
   orderId: string;
+  step: string;
   status: string;
   stockReserved: boolean;
 }
 
 const toSaga = (row: RowDataPacket): SagaRow => ({
   orderId: String(row['order_id']),
+  step: String(row['step']),
   status: String(row['status']),
   stockReserved: Number(row['stock_reserved']) === 1,
 });
 
+const AWAITING_PAYMENT = 'awaiting_payment';
+
 /**
- * Orchestrates a placed order: reserve stock, take payment, done. When a step fails or passes its
- * deadline, the finished steps are undone in reverse: stock released, slot place freed, order cancelled.
+ * Orchestrates a placed order: reserve stock, take payment, done. An online order waits in awaiting_payment
+ * for payment.succeeded or payment.failed until its own deadline. When a step fails or passes its deadline,
+ * the finished steps are undone in reverse: stock released, slot place freed, order cancelled. An online
+ * payment that succeeds after the order was cancelled is refunded in full.
  */
 export function createOrderSaga(deps: OrderSagaDeps): OrderSaga {
   const { pool, venueId, stock, payment } = deps;
   const now = deps.now ?? ((): Date => new Date());
   const outbox = createOutbox({ producer: 'ordering', venueId });
-  const deadline = (): Date => new Date(now().getTime() + SAGA_STEP_TIMEOUT_MS);
+  const deadline = (ms = SAGA_STEP_TIMEOUT_MS): Date => new Date(now().getTime() + ms);
+  const onlineTimeoutMs = deps.onlinePaymentTimeoutMs ?? 900_000;
 
   async function fail(tx: PoolConnection, saga: SagaRow, reason: string): Promise<void> {
     if (saga.stockReserved) await stock.release(tx, saga.orderId);
@@ -88,13 +106,36 @@ export function createOrderSaga(deps: OrderSagaDeps): OrderSaga {
       "UPDATE order_sagas SET step = 'take_payment', stock_reserved = 1, deadline_at = ? WHERE order_id = ?",
       [deadline(), orderId],
     );
-    const [rows] = await tx.query<RowDataPacket[]>('SELECT payment_mode FROM orders WHERE id = ?', [orderId]);
-    const paid = await payment.take(tx, orderId, String((rows[0] as RowDataPacket)['payment_mode']));
-    if (!paid) {
-      await fail(tx, { orderId, status: 'running', stockReserved: true }, 'payment_failed');
+    const [rows] = await tx.query<RowDataPacket[]>('SELECT payment_mode, total_cents FROM orders WHERE id = ?', [
+      orderId,
+    ]);
+    const order = rows[0] as RowDataPacket;
+    const result = await payment.take(tx, orderId, String(order['payment_mode']), Number(order['total_cents']));
+    if (result === 'failed') {
+      await fail(tx, { orderId, step: 'take_payment', status: 'running', stockReserved: true }, 'payment_failed');
       return;
     }
+    if (result === 'waiting') {
+      await tx.query('UPDATE order_sagas SET step = ?, deadline_at = ? WHERE order_id = ?', [
+        AWAITING_PAYMENT,
+        deadline(onlineTimeoutMs),
+        orderId,
+      ]);
+      return;
+    }
+    await finish(tx, orderId);
+  }
+
+  async function finish(tx: PoolConnection, orderId: string): Promise<void> {
     await tx.query("UPDATE order_sagas SET step = 'done', status = 'done' WHERE order_id = ?", [orderId]);
+  }
+
+  async function lockSaga(tx: PoolConnection, orderId: string): Promise<SagaRow | null> {
+    const [rows] = await tx.query<RowDataPacket[]>(
+      'SELECT order_id, step, status, stock_reserved FROM order_sagas WHERE order_id = ? FOR UPDATE',
+      [orderId],
+    );
+    return rows[0] === undefined ? null : toSaga(rows[0]);
   }
 
   const saga: OrderSaga = {
@@ -108,12 +149,8 @@ export function createOrderSaga(deps: OrderSagaDeps): OrderSaga {
     },
 
     async onStockReply(tx, reply) {
-      const [rows] = await tx.query<RowDataPacket[]>(
-        'SELECT order_id, status, stock_reserved FROM order_sagas WHERE order_id = ? FOR UPDATE',
-        [reply.order_id],
-      );
-      if (rows[0] === undefined) return;
-      const current = toSaga(rows[0]);
+      const current = await lockSaga(tx, reply.order_id);
+      if (current === null) return;
       if (current.status === 'failed' && reply.ok) await stock.release(tx, current.orderId);
       if (current.status !== 'running') return;
       if (!reply.ok) {
@@ -123,13 +160,33 @@ export function createOrderSaga(deps: OrderSagaDeps): OrderSaga {
       await takePayment(tx, current.orderId);
     },
 
+    async onPaymentReply(tx, reply) {
+      const current = await lockSaga(tx, reply.order_id);
+      if (current === null || current.step === 'done') return;
+      if (current.status === 'failed' && reply.ok && current.step === AWAITING_PAYMENT) {
+        await payment.refund(tx, {
+          order_id: reply.order_id,
+          payment_id: reply.payment_id,
+          amount_cents: reply.amount_cents,
+          reason: 'payment_after_cancel',
+        });
+        return;
+      }
+      if (current.status !== 'running' || current.step !== AWAITING_PAYMENT) return;
+      if (reply.ok) await finish(tx, current.orderId);
+      else await fail(tx, current, 'payment_failed');
+    },
+
     sweep() {
       return withTransaction(pool, async (tx) => {
         const [rows] = await tx.query<RowDataPacket[]>(
-          "SELECT order_id, status, stock_reserved FROM order_sagas WHERE status = 'running' AND deadline_at < ? FOR UPDATE SKIP LOCKED",
+          "SELECT order_id, step, status, stock_reserved FROM order_sagas WHERE status = 'running' AND deadline_at < ? FOR UPDATE SKIP LOCKED",
           [now()],
         );
-        for (const row of rows) await fail(tx, toSaga(row), 'saga_failed');
+        for (const row of rows) {
+          const current = toSaga(row);
+          await fail(tx, current, current.step === AWAITING_PAYMENT ? 'payment_timeout' : 'saga_failed');
+        }
         return rows.length;
       });
     },

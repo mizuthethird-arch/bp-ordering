@@ -34,6 +34,7 @@ const placeSchema = quoteSchema.extend({
     .optional(),
   notes: z.string().trim().min(1).max(280).optional(),
   locale: z.enum(['es', 'gl']).optional(),
+  payment_mode: z.enum(['at_pickup', 'online']).optional(),
 });
 
 const moveSchema = z.strictObject({ to: z.enum(['preparing', 'ready', 'collected', 'paid']) });

@@ -19,6 +19,7 @@ export function loadOrderingConfig(source: EnvSource = process.env) {
       STREAM_POLL_MS: z.coerce.number().int().min(100).default(500),
       STREAMS_PER_IP: z.coerce.number().int().min(1).default(10),
       INVENTORY_RESERVE: z.enum(['on', 'off']).default('off'),
+      ONLINE_PAYMENT_TIMEOUT_SECONDS: z.coerce.number().int().min(1).default(900),
       SAGA_SWEEP_MS: z.coerce.number().int().min(100).default(2000),
     },
     source,
