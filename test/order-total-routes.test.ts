@@ -23,6 +23,7 @@ beforeAll(async () => {
   jwks = await startTestJwks();
   app = buildApp({
     serviceName: 'bp-ordering',
+    display: { ready: vi.fn() },
     pool,
     logger: createLogger('silent'),
     broker,
