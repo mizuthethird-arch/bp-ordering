@@ -50,6 +50,8 @@ const app = () =>
     staffCookie: 'bp_staff',
     customerCookie: 'bp_customer',
     placeLimit: (_req, _res, next) => next(),
+    resolveQr: vi.fn(),
+    qrLimit: (_req, _res, next) => next(),
     auth: createAuth({ jwksUrl: `${jwks.url}/jwks`, issuer: jwks.issuer }),
   });
 
@@ -139,6 +141,11 @@ describe('config', () => {
     expect(loadOrderingConfig(env).ORDERS_PER_IP_PER_HOUR).toBe(20);
     expect(loadOrderingConfig(env).ONLINE_PAYMENT_TIMEOUT_SECONDS).toBe(900);
     expect(loadOrderingConfig(env).GROWTH_URL).toBe('http://growth:3000');
+    expect(loadOrderingConfig(env)).toMatchObject({
+      BOOKING_URL: 'http://booking:3000',
+      QR_ORDERS_PER_TOKEN_PER_HOUR: 30,
+      QR_ORDERS_PER_IP_PER_HOUR: 120,
+    });
     expect(loadOrderingConfig({ ...env, GROWTH_URL: 'http://g:1' }).GROWTH_URL).toBe('http://g:1');
     expect(loadOrderingConfig({ ...env, ONLINE_PAYMENT_TIMEOUT_SECONDS: '60' }).ONLINE_PAYMENT_TIMEOUT_SECONDS).toBe(
       60,

@@ -16,6 +16,11 @@ export function shiftDate(date: string, days: number): string {
   return at.toISOString().slice(0, 10);
 }
 
+/** The Madrid calendar date of an instant. */
+export function calendarDate(at: Date): string {
+  return formatter.format(at).slice(0, 10);
+}
+
 /** The Madrid business date of an instant: until the 02:00 close, the night belongs to the previous day. */
 export function businessDate(at: Date): string {
   const parts = Object.fromEntries(formatter.formatToParts(at).map((part) => [part.type, part.value]));

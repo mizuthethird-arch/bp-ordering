@@ -1,7 +1,7 @@
 import type { DbPool } from '@barpraza/service-kit';
 import type { RowDataPacket } from 'mysql2';
 import { businessDate } from '../domain/business-clock.js';
-import { slotTimes, type VenueRules } from '../domain/slots.js';
+import { openNow, slotTimes, type VenueRules } from '../domain/slots.js';
 import { findRules, saveRules } from '../infrastructure/venue-rules.repository.js';
 
 export interface PickupSlot {
@@ -19,6 +19,8 @@ export interface PickupSlots {
 export interface SlotsService {
   /** The free pickup slots of a business date, today when none is given. */
   free(date?: string): Promise<PickupSlots>;
+  /** When an order at a table placed now is ready, null while the bar takes no orders. It holds no pickup slot. */
+  tableReadyAt(): Promise<string | null>;
 }
 
 export interface SlotsDeps {
@@ -66,6 +68,12 @@ export function createSlotsService(deps: SlotsDeps): SlotsService {
         }))
         .filter((slot) => slot.remaining > 0);
       return { date: day, asap: day === today ? (slots[0] ?? null) : null, slots };
+    },
+
+    async tableReadyAt() {
+      const at = now();
+      const rules = await currentRules();
+      return openNow(rules, at) ? new Date(at.getTime() + rules.min_prep_minutes * 60_000).toISOString() : null;
     },
   };
 }

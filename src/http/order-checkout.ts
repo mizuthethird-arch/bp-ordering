@@ -12,6 +12,7 @@ import type { CheckoutService } from '../application/checkout.service.js';
 import type { OrderMovesService } from '../application/order-moves.service.js';
 import { OrderError } from '../domain/order-state.js';
 import { actorNames } from './cookies.js';
+import { retryOnDeadlock } from './deadlock.js';
 import { TRACK_COOKIE } from './tracking.js';
 
 const cartLine = z.strictObject({
@@ -26,7 +27,7 @@ const quoteSchema = z.strictObject({
   promo_code: z.string().trim().min(1).max(40).optional(),
 });
 
-const placeSchema = quoteSchema.extend({
+export const placeSchema = quoteSchema.extend({
   customer_name: z.string().trim().min(1).max(80),
   customer_email: z.email().max(254).optional(),
   customer_phone: z
@@ -38,11 +39,14 @@ const placeSchema = quoteSchema.extend({
   payment_mode: z.enum(['at_pickup', 'online']).optional(),
 });
 
+/** "table" can be quoted here, but only POST /qr/{token}/orders places it. */
+const orderSchema = placeSchema.refine((order) => order.pickup !== 'table');
+
 const moveSchema = z.strictObject({ to: z.enum(['preparing', 'ready', 'collected', 'paid']) });
 const cancelSchema = z.strictObject({ reason: z.string().trim().min(1).max(200) });
-const tokenSchema = z.string().regex(/^[0-9a-f]{32}$/);
+export const tokenSchema = z.string().regex(/^[0-9a-f]{32}$/);
 
-function parse<T>(schema: z.ZodType<T>, body: unknown): T {
+export function parse<T>(schema: z.ZodType<T>, body: unknown): T {
   const parsed = schema.safeParse(body);
   if (!parsed.success) throw new AppError('validation_error', 'The request body does not match the contract');
   return parsed.data;
@@ -71,7 +75,7 @@ export interface OrderCheckoutDeps {
 const TRACK_MAX_AGE_MS = 86_400_000;
 
 /** Sets the bp_track cookie the tracking stream reads, also when a replay answers the stored order. */
-const setTrackingCookie: RequestHandler = (_req, res, next) => {
+export const setTrackingCookie: RequestHandler = (_req, res, next) => {
   const json = res.json.bind(res);
   res.json = (body: { id?: unknown; tracking_token?: unknown }) => {
     if (res.statusCode === 201 && typeof body.id === 'string' && typeof body.tracking_token === 'string') {
@@ -88,12 +92,10 @@ const setTrackingCookie: RequestHandler = (_req, res, next) => {
   next();
 };
 
-export function registerOrderCheckoutRoutes(app: Express, deps: OrderCheckoutDeps): void {
-  const { checkout, moves, auth } = deps;
-  const requireCustomer = auth.requireCustomer();
-
-  /** Signs the order to the customer when a valid customer session comes with it; otherwise it stays a guest order. */
-  const optionalCustomer: RequestHandler = async (req, res, next) => {
+/** Signs the order to the customer when a valid customer session comes with it; otherwise it stays a guest order. */
+export function optionalCustomer(deps: Pick<OrderCheckoutDeps, 'auth' | 'customerCookie'>): RequestHandler {
+  const requireCustomer = deps.auth.requireCustomer();
+  return async (req, res, next) => {
     if (req.header('cookie')?.includes(`${deps.customerCookie}=`) === true) {
       try {
         await requireCustomer(req, res, () => undefined);
@@ -103,8 +105,13 @@ export function registerOrderCheckoutRoutes(app: Express, deps: OrderCheckoutDep
     }
     next();
   };
+}
 
-  app.post('/api/v1/orders/quote', optionalCustomer, async (req, res) => {
+export function registerOrderCheckoutRoutes(app: Express, deps: OrderCheckoutDeps): void {
+  const { checkout, moves, auth } = deps;
+  const readCustomer = optionalCustomer(deps);
+
+  app.post('/api/v1/orders/quote', readCustomer, async (req, res) => {
     const customer = res.locals['customer'] as CustomerIdentity | undefined;
     res.json(await checkout.quote(parse(quoteSchema, req.body), customer?.userId ?? null));
   });
@@ -112,12 +119,14 @@ export function registerOrderCheckoutRoutes(app: Express, deps: OrderCheckoutDep
   app.post(
     '/api/v1/orders',
     deps.placeLimit,
-    optionalCustomer,
+    readCustomer,
     setTrackingCookie,
-    idempotent(deps.pool, 'orders.place', async (req, tx) => {
-      const customer = req.res?.locals['customer'] as CustomerIdentity | undefined;
-      return { status: 201, body: await checkout.place(tx, parse(placeSchema, req.body), customer?.userId ?? null) };
-    }),
+    retryOnDeadlock(
+      idempotent(deps.pool, 'orders.place', async (req, tx) => {
+        const customer = req.res?.locals['customer'] as CustomerIdentity | undefined;
+        return { status: 201, body: await checkout.place(tx, parse(orderSchema, req.body), customer?.userId ?? null) };
+      }),
+    ),
   );
 
   app.get('/api/v1/orders/:id', async (req, res, next) => {

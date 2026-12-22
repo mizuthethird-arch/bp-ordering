@@ -139,6 +139,16 @@ describe('order saga', () => {
     expect(await cancelledPayload()).toEqual({ order_id: id, reason: 'stock_refused', cancelled_by: null });
   });
 
+  it('stock refused for a table order: cancels it and frees no pickup place of the same instant', async () => {
+    stockAnswer = 'waiting';
+    const id = await placedOrder();
+    await db.pool.query("UPDATE orders SET channel = 'table' WHERE id = ?", [id]);
+    await start(id);
+    await reply(id, false);
+    expect(await order(id)).toMatchObject({ status: 'cancelled', cancel_reason: 'stock_refused' });
+    expect(await slotReserved()).toBe(1);
+  });
+
   it('payment failed: releases the stock first, then the slot, and cancels with payment_failed', async () => {
     paid = false;
     const id = await placedOrder();

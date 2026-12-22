@@ -1,4 +1,4 @@
-import { madridInstant, shiftDate, weekdayOf } from './business-clock.js';
+import { calendarDate, madridInstant, shiftDate, weekdayOf } from './business-clock.js';
 
 export interface Shift {
   opens_at: string;
@@ -28,9 +28,27 @@ function shiftsOn(rules: VenueRules, date: string): Shift[] {
   return rules.week.find((day) => day.weekday === weekdayOf(date))?.shifts ?? [];
 }
 
+/** The opening and closing instants of the shifts that start on a date. One closing at or before its opening time runs past midnight. */
+function openingsOn(rules: VenueRules, date: string): Array<{ opens: number; closes: number }> {
+  return shiftsOn(rules, date).map((shift) => ({
+    opens: madridInstant(date, shift.opens_at).getTime(),
+    closes: madridInstant(shift.closes_at <= shift.opens_at ? shiftDate(date, 1) : date, shift.closes_at).getTime(),
+  }));
+}
+
+/** Whether the bar takes an order at a table now: accepting orders, not paused and inside a shift. */
+export function openNow(rules: VenueRules, now: Date): boolean {
+  const at = now.getTime();
+  if (!rules.accepting_orders) return false;
+  if (rules.paused && (rules.paused_until === null || Date.parse(rules.paused_until) > at)) return false;
+  const today = calendarDate(now);
+  return [shiftDate(today, -1), today]
+    .flatMap((date) => openingsOn(rules, date))
+    .some((shift) => shift.opens <= at && at < shift.closes);
+}
+
 /**
  * The pickup times of a business date that can still be ordered at `now`, before looking at capacity.
- * A shift closing at or before its opening time runs past midnight.
  */
 export function slotTimes(rules: VenueRules, date: string, now: Date): Date[] {
   if (!rules.accepting_orders || (rules.paused && rules.paused_until === null)) return [];
@@ -40,10 +58,8 @@ export function slotTimes(rules: VenueRules, date: string, now: Date): Date[] {
     rules.paused_until === null ? 0 : Date.parse(rules.paused_until),
   );
   const times: Date[] = [];
-  for (const shift of shiftsOn(rules, date)) {
-    const opens = madridInstant(date, shift.opens_at).getTime();
-    const closingDate = shift.closes_at <= shift.opens_at ? shiftDate(date, 1) : date;
-    const last = madridInstant(closingDate, shift.closes_at).getTime() - rules.last_order_before_close_min * MINUTE_MS;
+  for (const { opens, closes } of openingsOn(rules, date)) {
+    const last = closes - rules.last_order_before_close_min * MINUTE_MS;
     for (let at = Math.ceil(Math.max(opens, earliest) / step) * step; at <= last; at += step) {
       times.push(new Date(at));
     }

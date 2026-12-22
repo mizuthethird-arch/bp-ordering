@@ -23,6 +23,7 @@ const BOARD = {
       total_cents: 900,
       minutes_waiting: 10,
       late: false,
+      table_label: null,
       lines: [{ name: 'Caña', qty: 2, note: null }],
     },
   ],
@@ -66,6 +67,8 @@ const app = () =>
     staffCookie: 'bp_staff',
     customerCookie: 'bp_customer',
     placeLimit: (_req, _res, next) => next(),
+    resolveQr: vi.fn(),
+    qrLimit: (_req, _res, next) => next(),
     auth: createAuth({ jwksUrl: `${jwks.url}/jwks`, issuer: jwks.issuer }),
   });
 

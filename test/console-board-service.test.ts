@@ -63,6 +63,7 @@ describe('console board', () => {
         total_cents: 900,
         minutes_waiting: 10,
         late: false,
+        table_label: null,
         lines: [{ name: 'Caña', qty: 2, note: null }],
       },
     ]);
@@ -71,6 +72,12 @@ describe('console board', () => {
       ['#3', false],
     ]);
     expect(body.ready.map((card) => card.number)).toEqual(['#4']);
+  });
+
+  it('shows the table of an order from a table QR', async () => {
+    const id = await order('#6', { channel: 'table' });
+    await pool.query("UPDATE orders SET table_label = '4' WHERE id = ?", [id]);
+    expect((await board()).new).toMatchObject([{ number: '#6', channel: 'table', table_label: '4' }]);
   });
 
   it('leaves out other days, other venues, tickets and finished orders', async () => {
