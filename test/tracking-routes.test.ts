@@ -105,6 +105,8 @@ const app = (stream = { pollMs: 30, heartbeatMs: 60_000, maxPerIp: maxStreams })
     tracking: createTrackingService({ pool: db.pool }),
     stream,
     placeLimit: rateLimit(createMemoryStore(), [{ name: 'orders-place-ip', limit: 100, windowMs: 60_000, key: byIp }]),
+    resolveQr: vi.fn(),
+    qrLimit: (_req, _res, next) => next(),
     auth: createAuth({ jwksUrl: `${jwks.url}/jwks`, issuer: jwks.issuer }),
     staffCookie: 'bp_staff',
     customerCookie: 'bp_customer',

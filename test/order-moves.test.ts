@@ -197,6 +197,13 @@ describe('cancelling an order', () => {
     expect(slot?.['reserved']).toBe(0);
   });
 
+  it('frees no pickup place when it cancels a table order of the same instant', async () => {
+    await db.pool.query("UPDATE orders SET channel = 'table' WHERE id = ?", [placed.id]);
+    expect((await moves().cancel(placed.id, 'reason', STAFF)).status).toBe('cancelled');
+    const [[slot]] = await db.pool.query<RowDataPacket[]>('SELECT reserved FROM pickup_slots');
+    expect(slot?.['reserved']).toBe(1);
+  });
+
   it('never takes the slot below zero for an order without a pickup place', async () => {
     await db.pool.query('UPDATE pickup_slots SET reserved = 0');
     await moves().cancel(placed.id, 'reason', STAFF);

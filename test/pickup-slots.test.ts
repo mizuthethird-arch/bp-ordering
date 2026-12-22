@@ -102,6 +102,8 @@ describe('GET /api/v1/pickup-slots', () => {
       staffCookie: 'bp_staff',
       customerCookie: 'bp_customer',
       placeLimit: (_req, _res, next) => next(),
+      resolveQr: vi.fn(),
+      qrLimit: (_req, _res, next) => next(),
       auth: createAuth({ jwksUrl: 'http://127.0.0.1:1/jwks', issuer: 'x' }),
     });
 

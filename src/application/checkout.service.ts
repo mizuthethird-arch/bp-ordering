@@ -20,7 +20,7 @@ export interface CartLine {
 
 export interface QuoteInput {
   items: CartLine[];
-  /** "asap" or a starts_at of GET /pickup-slots. */
+  /** "asap", a starts_at of GET /pickup-slots, or "table" for an order at a table, which uses no pickup slot. */
   pickup: string;
   /** A promo code of growth. */
   promo_code?: string | undefined;
@@ -33,6 +33,8 @@ export interface PlaceInput extends QuoteInput {
   notes?: string | undefined;
   locale?: 'es' | 'gl' | undefined;
   payment_mode?: 'at_pickup' | 'online' | undefined;
+  /** The table of an order placed from its QR. */
+  table?: { id: string; label: string } | undefined;
 }
 
 export interface QuoteLine {
@@ -77,7 +79,7 @@ export interface CheckoutDeps {
   pool: DbPool;
   venueId: string;
   saga: Pick<OrderSaga, 'start'>;
-  slots: Pick<SlotsService, 'free'>;
+  slots: Pick<SlotsService, 'free' | 'tableReadyAt'>;
   readMenu: () => Promise<CatalogDish[]>;
   /** Prices promo codes; without it a code is ignored with the warning PROMO_UNAVAILABLE. */
   promo?: PromoClient;
@@ -87,6 +89,8 @@ export interface CheckoutDeps {
 export function hashToken(token: string): string {
   return createHash('sha256').update(token).digest('hex');
 }
+
+const notAccepting = () => new OrderError(409, 'not_accepting_orders', 'The bar is not taking orders now');
 
 const unavailable = (variantId: string) =>
   new OrderError(409, 'product_unavailable', 'A product in the cart is not available', { variant_id: variantId });
@@ -124,11 +128,16 @@ export function createCheckoutService(deps: CheckoutDeps): CheckoutService {
     return (await deps.slots.free(date)).slots;
   }
 
-  /** The pickup instant: the first free slot of today for asap, otherwise the free slot named. */
+  /** The pickup instant: the first free slot of today for asap, now plus the preparation for a table, otherwise the free slot named. */
   async function pickupAt(pickup: string): Promise<string> {
+    if (pickup === 'table') {
+      const readyAt = await deps.slots.tableReadyAt();
+      if (readyAt === null) throw notAccepting();
+      return readyAt;
+    }
     if (pickup === 'asap') {
       const today = await deps.slots.free();
-      if (today.asap === null) throw new OrderError(409, 'not_accepting_orders', 'The bar is not taking orders now');
+      if (today.asap === null) throw notAccepting();
       return today.asap.starts_at;
     }
     const time = new Date(pickup);
@@ -169,7 +178,12 @@ export function createCheckoutService(deps: CheckoutDeps): CheckoutService {
   }
 
   /** Takes one place of the slot; the CHECK on pickup_slots refuses a place over capacity. */
-  async function reserveSlot(tx: PoolConnection, startsAt: Date, capacity: number): Promise<void> {
+  async function reserveSlot(tx: PoolConnection, startsAt: Date): Promise<void> {
+    const [rows] = await tx.query<RowDataPacket[]>(
+      'SELECT capacity, reserved FROM pickup_slots WHERE venue_id = ? AND starts_at = ?',
+      [venueId, startsAt],
+    );
+    const capacity = rows[0] ? Number(rows[0]['capacity']) : await slotCapacity(startsAt.toISOString());
     try {
       await tx.query(
         `INSERT INTO pickup_slots (venue_id, starts_at, capacity, reserved) VALUES (?, ?, ?, 1)
@@ -199,12 +213,8 @@ export function createCheckoutService(deps: CheckoutDeps): CheckoutService {
       const placedAt = now();
       const date = businessDate(placedAt);
       const pickup = new Date(priced.pickup_at);
-      const [rows] = await tx.query<RowDataPacket[]>(
-        'SELECT capacity, reserved FROM pickup_slots WHERE venue_id = ? AND starts_at = ?',
-        [venueId, pickup],
-      );
-      const capacity = rows[0] ? Number(rows[0]['capacity']) : await slotCapacity(priced.pickup_at);
-      await reserveSlot(tx, pickup, capacity);
+      const channel = input.table === undefined ? 'app' : 'table';
+      if (channel === 'app') await reserveSlot(tx, pickup);
 
       const id = randomUUID();
       const number = await nextNumber(tx, venueId, date);
@@ -213,18 +223,19 @@ export function createCheckoutService(deps: CheckoutDeps): CheckoutService {
         `INSERT INTO orders
            (id, venue_id, number, business_date, channel, status, customer_name, customer_email, locale,
             pickup_at, is_asap, notes, subtotal_cents, total_cents, tracking_token_hash, placed_at, customer_id, payment_mode,
-            discount_cents, promotion_id)
-         VALUES (?, ?, ?, ?, 'app', 'new', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            discount_cents, promotion_id, table_id, table_label)
+         VALUES (?, ?, ?, ?, ?, 'new', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           id,
           venueId,
           String(number),
           date,
+          channel,
           input.customer_name,
           input.customer_email ?? null,
           input.locale ?? 'es',
           pickup,
-          input.pickup === 'asap' ? 1 : 0,
+          ['asap', 'table'].includes(input.pickup) ? 1 : 0,
           input.notes ?? null,
           priced.subtotal_cents,
           priced.total_cents,
@@ -234,6 +245,8 @@ export function createCheckoutService(deps: CheckoutDeps): CheckoutService {
           input.payment_mode ?? 'at_pickup',
           priced.discount_cents,
           promotionId,
+          input.table?.id ?? null,
+          input.table?.label ?? null,
         ],
       );
       await tx.query('INSERT INTO order_items (id, order_id, variant_id, name, price_cents, qty, note) VALUES ?', [
@@ -259,7 +272,7 @@ export function createCheckoutService(deps: CheckoutDeps): CheckoutService {
       await outbox.enqueue(tx, 'order.created', {
         order_id: id,
         number,
-        channel: 'app',
+        channel,
         total_cents: priced.total_cents,
         pickup_at: priced.pickup_at,
         customer_email: input.customer_email ?? null,
@@ -276,7 +289,7 @@ export function createCheckoutService(deps: CheckoutDeps): CheckoutService {
         id,
         number: String(number),
         status: 'new',
-        channel: 'app',
+        channel,
         customer_name: input.customer_name,
         pickup_at: priced.pickup_at,
         placed_at: placedAt.toISOString(),

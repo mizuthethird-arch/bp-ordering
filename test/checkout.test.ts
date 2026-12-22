@@ -332,6 +332,72 @@ describe('place', () => {
   });
 });
 
+describe('an order at a table', () => {
+  const table = { id: '44444444-4444-4444-8444-444444444444', label: '4' };
+  const tableCart = (change: Partial<PlaceInput> = {}) => cart({ pickup: 'table', table, ...change });
+  const READY_AT = '2026-11-20T12:22:00.000Z';
+
+  it('stores the table and says channel table in the answer and in order.created', async () => {
+    const placed = await place(tableCart());
+    expect(placed).toMatchObject({ channel: 'table', pickup_at: READY_AT });
+    const [[order]] = await db.pool.query<RowDataPacket[]>(
+      'SELECT channel, table_id, table_label, is_asap, pickup_at FROM orders',
+    );
+    expect(order).toEqual({
+      channel: 'table',
+      table_id: table.id,
+      table_label: '4',
+      is_asap: 1,
+      pickup_at: new Date(READY_AT),
+    });
+    const [[event]] = await db.pool.query<RowDataPacket[]>("SELECT payload FROM outbox WHERE type = 'order.created'");
+    expect(event?.['payload'].data).toMatchObject({ order_id: placed.id, channel: 'table', pickup_at: READY_AT });
+  });
+
+  it('stores no table for any other order', async () => {
+    expect((await place()).channel).toBe('app');
+    const [[order]] = await db.pool.query<RowDataPacket[]>('SELECT channel, table_id, table_label FROM orders');
+    expect(order).toEqual({ channel: 'app', table_id: null, table_label: null });
+  });
+
+  it('never reads or writes a pickup slot', async () => {
+    const free = vi.fn().mockRejectedValue(new Error('the pickup slots were read'));
+    const checkout = createCheckoutService({
+      pool: db.pool,
+      venueId: BAR_PRAZA_VENUE_ID,
+      saga: { start: startSaga },
+      slots: { free, tableReadyAt: () => Promise.resolve(READY_AT) },
+      readMenu,
+      now: () => now,
+    });
+    expect((await checkout.quote(cart({ pickup: 'table' }))).pickup_at).toBe(READY_AT);
+    await withTransaction(db.pool, async (tx) => {
+      const query = vi.spyOn(tx, 'query');
+      expect((await checkout.place(tx, tableCart())).pickup_at).toBe(READY_AT);
+      const statements = query.mock.calls.map(([sql]) => String(sql));
+      expect(statements.join()).toContain('INSERT INTO orders');
+      expect(statements.join()).not.toContain('pickup_slots');
+      query.mockRestore();
+    });
+    expect(free).not.toHaveBeenCalled();
+  });
+
+  it('is taken before closing, when no pickup time is left', async () => {
+    now = new Date('2026-11-21T00:45:00.000Z');
+    expect((await refusal(place())).code).toBe('not_accepting_orders');
+    expect((await place(tableCart())).pickup_at).toBe('2026-11-21T01:05:00.000Z');
+  });
+
+  it('is refused before the bar opens, when a pickup order for later is still fine', async () => {
+    now = new Date('2026-11-20T10:00:00.000Z');
+    for (const attempt of [() => service().quote(cart({ pickup: 'table' })), () => place(tableCart())]) {
+      const error = await refusal(attempt());
+      expect([error.status, error.code]).toEqual([409, 'not_accepting_orders']);
+    }
+    expect((await place()).pickup_at).toBe('2026-11-20T11:00:00.000Z');
+  });
+});
+
 describe('promo codes', () => {
   const GUEST_ORDER = 1;
   const promo = (result: Awaited<ReturnType<PromoClient>>) => vi.fn<PromoClient>().mockResolvedValue(result);

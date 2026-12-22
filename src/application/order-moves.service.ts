@@ -98,7 +98,7 @@ export function createOrderMovesService(deps: {
   ): Promise<OrderDetail> {
     return withTransaction(pool, async (tx) => {
       const [rows] = await tx.query<RowDataPacket[]>(
-        'SELECT status, pickup_at, total_cents, customer_id FROM orders WHERE id = ? AND venue_id = ? FOR UPDATE',
+        'SELECT status, channel, pickup_at, total_cents, customer_id FROM orders WHERE id = ? AND venue_id = ? FOR UPDATE',
         [orderId, staff.venueId],
       );
       const order = rows[0];
@@ -123,7 +123,7 @@ export function createOrderMovesService(deps: {
       );
       const outbox = createOutbox({ producer: 'ordering', venueId: staff.venueId });
       if (to === 'cancelled') {
-        if (order['pickup_at'] !== null) {
+        if (order['pickup_at'] !== null && order['channel'] !== 'table') {
           await tx.query(
             'UPDATE pickup_slots SET reserved = reserved - 1 WHERE venue_id = ? AND starts_at = ? AND reserved > 0',
             [staff.venueId, order['pickup_at']],

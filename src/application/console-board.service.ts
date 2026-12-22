@@ -24,6 +24,8 @@ export interface ConsoleCard {
   total_cents: number;
   minutes_waiting: number;
   late: boolean;
+  /** The table of an order from a table QR. */
+  table_label: string | null;
   lines: ConsoleLine[];
 }
 
@@ -43,6 +45,7 @@ interface CardRow extends RowDataPacket {
   pickup_at: Date | null;
   placed_at: Date;
   total_cents: number;
+  table_label: string | null;
 }
 
 interface LineRow extends RowDataPacket {
@@ -61,7 +64,7 @@ export function createConsoleBoardService(deps: { pool: DbPool; now?: () => Date
       const at = now();
       const date = businessDate(at);
       const [rows] = await deps.pool.query<CardRow[]>(
-        `SELECT id, number, channel, status, customer_name, is_asap, pickup_at, placed_at, total_cents
+        `SELECT id, number, channel, status, customer_name, is_asap, pickup_at, placed_at, total_cents, table_label
            FROM orders
           WHERE venue_id = ? AND business_date = ? AND status IN (?)
             AND id NOT IN (SELECT order_id FROM order_sagas WHERE step = 'awaiting_payment' AND status = 'running')
@@ -90,6 +93,7 @@ export function createConsoleBoardService(deps: { pool: DbPool; now?: () => Date
           total_cents: row.total_cents,
           minutes_waiting: minutesWaiting(row.placed_at, at),
           late: isLate({ status: row.status, pickupAt: row.pickup_at, placedAt: row.placed_at }, at),
+          table_label: row.table_label,
           lines: lines
             .filter((line) => line.order_id === row.id)
             .map((line) => ({ name: line.name, qty: line.qty, note: line.note })),

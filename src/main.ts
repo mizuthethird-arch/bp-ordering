@@ -15,7 +15,7 @@ import { createCustomerData } from './application/customer-data.service.js';
 import { createOrderHistory } from './application/order-history.service.js';
 import { createOrderTotals } from './application/order-total.service.js';
 import { buildApp } from './app.js';
-import { createCheckoutService } from './application/checkout.service.js';
+import { createCheckoutService, hashToken } from './application/checkout.service.js';
 import { createOrderPayments } from './application/order-payments.service.js';
 import { createOrderSaga } from './application/order-saga.js';
 import { createOrderMovesService } from './application/order-moves.service.js';
@@ -30,6 +30,7 @@ import { consumePayments } from './consumers/payments.js';
 import { consumeSagaReplies } from './consumers/saga-replies.js';
 import { createPaymentRequests } from './infrastructure/payment-adapters.js';
 import { stockFor } from './infrastructure/stock-adapters.js';
+import { createBookingClient } from './infrastructure/booking-client.js';
 import { createCatalogClient } from './infrastructure/catalog-client.js';
 import { createVenueClient } from './infrastructure/venue-client.js';
 import { createPromoClient } from './infrastructure/promo-client.js';
@@ -62,8 +63,18 @@ const saga = createOrderSaga({
   payment: createPaymentRequests({ venueId: config.VENUE_ID }),
   onlinePaymentTimeoutMs: config.ONLINE_PAYMENT_TIMEOUT_SECONDS * 1000,
 });
-const placeLimit = rateLimit(createValkeyStore(valkey), [
+const limits = createValkeyStore(valkey);
+const placeLimit = rateLimit(limits, [
   { name: 'orders-place-ip', limit: config.ORDERS_PER_IP_PER_HOUR, windowMs: 3_600_000, key: byIp },
+]);
+const qrLimit = rateLimit(limits, [
+  {
+    name: 'qr-orders-token',
+    limit: config.QR_ORDERS_PER_TOKEN_PER_HOUR,
+    windowMs: 3_600_000,
+    key: (req) => hashToken(String(req.params['token'])),
+  },
+  { name: 'qr-orders-ip', limit: config.QR_ORDERS_PER_IP_PER_HOUR, windowMs: 3_600_000, key: byIp },
 ]);
 
 const app = buildApp({
@@ -90,6 +101,8 @@ const app = buildApp({
   totals: createOrderTotals({ pool }),
   stream: { pollMs: config.STREAM_POLL_MS, heartbeatMs: 25_000, maxPerIp: config.STREAMS_PER_IP },
   placeLimit,
+  resolveQr: createBookingClient({ bookingUrl: config.BOOKING_URL, getServiceToken: auth.getServiceToken }),
+  qrLimit,
   auth,
   staffCookie: config.STAFF_COOKIE,
   customerCookie: config.CUSTOMER_COOKIE,

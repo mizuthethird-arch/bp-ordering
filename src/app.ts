@@ -17,10 +17,11 @@ import { registerConsoleRoutes } from './http/console.js';
 import { registerOrderCheckoutRoutes } from './http/order-checkout.js';
 import { registerOrderRoutes } from './http/orders.js';
 import { registerPickupSlotRoutes } from './http/pickup-slots.js';
+import { registerQrOrderRoutes, type QrOrderDeps } from './http/qr-orders.js';
 import { registerTicketRoutes } from './http/tickets.js';
 import { registerTrackingRoutes, type StreamOptions } from './http/tracking.js';
 
-export interface AppDeps {
+export interface AppDeps extends Pick<QrOrderDeps, 'resolveQr' | 'qrLimit'> {
   serviceName: string;
   pool: DbPool;
   logger: Logger;
@@ -55,6 +56,7 @@ export function buildApp(deps: AppDeps): Express {
       registerTrackingRoutes(app, deps);
       registerTicketRoutes(app, deps);
       registerOrderCheckoutRoutes(app, deps);
+      registerQrOrderRoutes(app, deps);
       registerPickupSlotRoutes(app, deps.slots);
       registerOrderHistoryRoutes(app, deps.history, deps.customerData, deps.auth);
       registerOrderTotalRoutes(app, deps.totals, deps.auth);

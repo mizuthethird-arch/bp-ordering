@@ -92,6 +92,8 @@ const app = (promo?: PromoClient) => {
     staffCookie: 'bp_staff',
     customerCookie: 'bp_customer',
     placeLimit: rateLimit(createMemoryStore(), [{ name: 'orders-place-ip', limit, windowMs: 60_000, key: byIp }]),
+    resolveQr: vi.fn(),
+    qrLimit: (_req, _res, next) => next(),
     auth: createAuth({ jwksUrl: `${jwks.url}/jwks`, issuer: jwks.issuer }),
   });
 };
@@ -127,6 +129,21 @@ describe('POST /api/v1/orders/quote', () => {
     const res = await request(app()).post('/api/v1/orders/quote').send(body);
     expect(res.status).toBe(400);
     expect(res.body.error.code).toBe('validation_error');
+  });
+
+  it('prices a table cart, and answers 409 while the bar takes no orders', async () => {
+    const quote = () =>
+      request(app())
+        .post('/api/v1/orders/quote')
+        .send({ ...cart, pickup: 'table' });
+    const res = await quote();
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ total_cents: 2550, pickup_at: '2026-11-20T12:22:00.000Z' });
+    expectMatchesOpenApi(res, 'ordering', 'postOrdersQuote');
+    await saveRules(db.pool, BAR_PRAZA_VENUE_ID, venueRules({ paused: true }));
+    const refused = await quote();
+    expect(refused.status).toBe(409);
+    expect(refused.body.error.code).toBe('not_accepting_orders');
   });
 
   it('answers 409 with the refusal of a promo code and takes the code in a body that matches the contract', async () => {
@@ -203,6 +220,16 @@ describe('POST /api/v1/orders', () => {
     expect(rows[0]?.['payment_mode']).toBe('online');
     const bad = await placeWith(server, 'key-cheque', { ...order, payment_mode: 'cheque' });
     expect(bad.status).toBe(400);
+  });
+
+  it('answers 400 to pickup table, which needs the QR of the table, and writes nothing', async () => {
+    const res = await placeWith(app(), 'key-table', { ...order, pickup: 'table' });
+    expect(res.status).toBe(400);
+    expect(res.body.error.code).toBe('validation_error');
+    for (const table of ['orders', 'idempotency_keys', 'pickup_slots', 'outbox']) {
+      const [rows] = await db.pool.query<RowDataPacket[]>(`SELECT * FROM ${table}`);
+      expect(rows, table).toEqual([]);
+    }
   });
 
   it('answers 422 idempotency_key_reused for the same key with another body, and 400 without a key', async () => {

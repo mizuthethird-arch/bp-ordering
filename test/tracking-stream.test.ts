@@ -36,6 +36,8 @@ function listen(): string {
     totals: { find: vi.fn() },
     stream: { pollMs: 20, heartbeatMs: 25_000, maxPerIp: 5 },
     placeLimit: (_req, _res, next) => next(),
+    resolveQr: vi.fn(),
+    qrLimit: (_req, _res, next) => next(),
     auth: createAuth({ jwksUrl: 'http://127.0.0.1:1/jwks', issuer: 'x' }),
     staffCookie: 'bp_staff',
     customerCookie: 'bp_customer',

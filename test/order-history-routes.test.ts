@@ -64,6 +64,8 @@ beforeAll(async () => {
     staffCookie: 'bp_staff',
     customerCookie: 'bp_customer',
     placeLimit: (_req, _res, next) => next(),
+    resolveQr: vi.fn(),
+    qrLimit: (_req, _res, next) => next(),
     auth: createAuth({ jwksUrl: `${jwks.url}/jwks`, issuer: jwks.issuer }),
   });
 });

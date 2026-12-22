@@ -71,17 +71,20 @@ export function createOrderSaga(deps: OrderSagaDeps): OrderSaga {
   async function fail(tx: PoolConnection, saga: SagaRow, reason: string): Promise<void> {
     if (saga.stockReserved) await stock.release(tx, saga.orderId);
     await tx.query("UPDATE order_sagas SET status = 'failed' WHERE order_id = ?", [saga.orderId]);
-    const [rows] = await tx.query<RowDataPacket[]>('SELECT status, pickup_at FROM orders WHERE id = ? FOR UPDATE', [
-      saga.orderId,
-    ]);
+    const [rows] = await tx.query<RowDataPacket[]>(
+      'SELECT status, channel, pickup_at FROM orders WHERE id = ? FOR UPDATE',
+      [saga.orderId],
+    );
     const order = rows[0] as RowDataPacket;
     const from = String(order['status']);
     if (from === 'cancelled') return;
     const at = now();
-    await tx.query(
-      'UPDATE pickup_slots SET reserved = reserved - 1 WHERE venue_id = ? AND starts_at = ? AND reserved > 0',
-      [venueId, order['pickup_at']],
-    );
+    if (order['channel'] !== 'table') {
+      await tx.query(
+        'UPDATE pickup_slots SET reserved = reserved - 1 WHERE venue_id = ? AND starts_at = ? AND reserved > 0',
+        [venueId, order['pickup_at']],
+      );
+    }
     await tx.query("UPDATE orders SET status = 'cancelled', cancelled_at = ?, cancel_reason = ? WHERE id = ?", [
       at,
       reason,
