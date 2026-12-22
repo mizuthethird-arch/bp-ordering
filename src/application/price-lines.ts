@@ -70,7 +70,9 @@ export function createLinePricer(deps: { pool: DbPool; readMenu: () => Promise<C
     return items.map((item) => {
       const variant = variants.find((candidate) => candidate.variant_id === item.variant_id);
       if (variant === undefined || !variant.is_available) {
-        throw new OrderError(409, 'product_unavailable', 'A product is not available', { variant_id: item.variant_id });
+        throw new OrderError(409, 'product_unavailable', 'A product in the cart is not available', {
+          variant_id: item.variant_id,
+        });
       }
       return priceLine(variant, item);
     });
