@@ -1,14 +1,14 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { createOutbox, type DbPool } from '@barpraza/service-kit';
 import type { PoolConnection, RowDataPacket } from 'mysql2/promise';
-import { businessDate } from '../domain/business-clock.js';
+import { businessDate, shiftDate } from '../domain/business-clock.js';
 import { OrderError } from '../domain/order-state.js';
 import type { CatalogDish } from '../infrastructure/catalog-client.js';
 import type { PromoClient } from '../infrastructure/promo-client.js';
 import { nextNumber } from '../infrastructure/order-counters.js';
 import { findVariants, hasVariants, saveMenu } from '../infrastructure/catalog-variants.repository.js';
 import type { OrderSaga } from './order-saga.js';
-import type { SlotsService } from './slots.service.js';
+import type { PickupSlot, SlotsService } from './slots.service.js';
 
 const CHECK_VIOLATION = 3819;
 
@@ -116,6 +116,14 @@ export function createCheckoutService(deps: CheckoutDeps): CheckoutService {
     });
   }
 
+  /** The free slots of the business date that holds a time: a shift open past 02:00 still belongs to the day before. */
+  async function slotsAround(time: Date): Promise<PickupSlot[]> {
+    const date = businessDate(time);
+    const night = await deps.slots.free(shiftDate(date, -1));
+    if (night.slots.some((slot) => slot.starts_at === time.toISOString())) return night.slots;
+    return (await deps.slots.free(date)).slots;
+  }
+
   /** The pickup instant: the first free slot of today for asap, otherwise the free slot named. */
   async function pickupAt(pickup: string): Promise<string> {
     if (pickup === 'asap') {
@@ -125,9 +133,9 @@ export function createCheckoutService(deps: CheckoutDeps): CheckoutService {
     }
     const time = new Date(pickup);
     if (Number.isNaN(time.getTime())) throw new OrderError(409, 'slot_full', 'That pickup time is not free');
-    const day = await deps.slots.free(businessDate(time));
-    if (day.slots.length === 0) throw new OrderError(409, 'not_accepting_orders', 'The bar is not taking orders then');
-    if (!day.slots.some((slot) => slot.starts_at === time.toISOString())) {
+    const slots = await slotsAround(time);
+    if (slots.length === 0) throw new OrderError(409, 'not_accepting_orders', 'The bar is not taking orders then');
+    if (!slots.some((slot) => slot.starts_at === time.toISOString())) {
       throw new OrderError(409, 'slot_full', 'That pickup time is not free');
     }
     return time.toISOString();
@@ -177,8 +185,8 @@ export function createCheckoutService(deps: CheckoutDeps): CheckoutService {
   }
 
   async function slotCapacity(startsAt: string): Promise<number> {
-    const day = await deps.slots.free(businessDate(new Date(startsAt)));
-    return day.slots.find((slot) => slot.starts_at === startsAt)?.remaining ?? 0;
+    const slots = await slotsAround(new Date(startsAt));
+    return slots.find((slot) => slot.starts_at === startsAt)?.remaining ?? 0;
   }
 
   return {
