@@ -277,6 +277,19 @@ describe('place', () => {
     expect(slot?.['reserved']).toBe(4);
   });
 
+  it.each(['asap', '2026-11-21T01:15:00.000Z'])(
+    'takes an order after 02:00 when the bar is still open: %s',
+    async (pickup) => {
+      now = new Date('2026-11-21T00:50:00.000Z');
+      const shifts = [{ opens_at: '06:00', closes_at: '05:59' }];
+      const week = [1, 2, 3, 4, 5, 6, 7].map((weekday) => ({ weekday, shifts }));
+      await saveRules(db.pool, BAR_PRAZA_VENUE_ID, venueRules({ read_at: '2026-11-20T09:00:00.000Z', week }));
+      expect((await place(cart({ pickup }))).pickup_at).toBe('2026-11-21T01:15:00.000Z');
+      const [[slot]] = await db.pool.query<RowDataPacket[]>('SELECT capacity, reserved FROM pickup_slots');
+      expect(slot).toEqual({ capacity: 4, reserved: 1 });
+    },
+  );
+
   it('lets an unexpected database error through', async () => {
     const broken = { query: () => Promise.reject(new Error('db down')) };
     const slots = {
