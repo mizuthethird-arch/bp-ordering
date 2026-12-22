@@ -15,10 +15,16 @@ import { actorNames } from './cookies.js';
 import { retryOnDeadlock } from './deadlock.js';
 import { TRACK_COOKIE } from './tracking.js';
 
-const cartLine = z.strictObject({
+const modifierIds = z
+  .array(z.string().min(1).max(36))
+  .max(50)
+  .refine((ids) => new Set(ids).size === ids.length);
+
+export const cartLine = z.strictObject({
   variant_id: z.string().min(1).max(36),
   qty: z.int().min(1).max(20),
   note: z.string().trim().min(1).max(140).optional(),
+  modifiers: modifierIds.optional(),
 });
 
 const quoteSchema = z.strictObject({

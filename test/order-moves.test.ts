@@ -90,6 +90,7 @@ describe('reading an order', () => {
           unit_price_cents: 1100,
           line_cents: 2200,
           note: null,
+          modifiers: [],
         },
       ],
     });

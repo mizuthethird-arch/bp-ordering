@@ -1,7 +1,9 @@
 import type { DbPool } from '@barpraza/service-kit';
 import type { RowDataPacket } from 'mysql2';
 import { businessDate } from '../domain/business-clock.js';
+import type { LineModifier } from '../domain/line-modifiers.js';
 import { isLate, minutesWaiting } from '../domain/console-board.js';
+import { readLineModifiers } from '../infrastructure/order-item-modifiers.repository.js';
 
 export const BOARD_COLUMNS = ['new', 'preparing', 'ready'] as const;
 type Column = (typeof BOARD_COLUMNS)[number];
@@ -10,6 +12,7 @@ export interface ConsoleLine {
   name: string;
   qty: number;
   note: string | null;
+  modifiers: LineModifier[];
 }
 
 export interface ConsoleCard {
@@ -49,6 +52,7 @@ interface CardRow extends RowDataPacket {
 }
 
 interface LineRow extends RowDataPacket {
+  id: string;
   order_id: string;
   name: string;
   qty: number;
@@ -79,6 +83,11 @@ export function createConsoleBoardService(deps: { pool: DbPool; now?: () => Date
               rows.map((row) => row.id),
             );
 
+      const modifiersOf = await readLineModifiers(
+        deps.pool,
+        lines.map((line) => line.id),
+      );
+
       const board: ConsoleBoard = { business_date: date, new: [], preparing: [], ready: [] };
       for (const row of rows) {
         board[row.status].push({
@@ -96,7 +105,7 @@ export function createConsoleBoardService(deps: { pool: DbPool; now?: () => Date
           table_label: row.table_label,
           lines: lines
             .filter((line) => line.order_id === row.id)
-            .map((line) => ({ name: line.name, qty: line.qty, note: line.note })),
+            .map((line) => ({ name: line.name, qty: line.qty, note: line.note, modifiers: modifiersOf(line.id) })),
         });
       }
       return board;
@@ -106,7 +115,7 @@ export function createConsoleBoardService(deps: { pool: DbPool; now?: () => Date
 
 async function linesOf(pool: DbPool, orderIds: string[]): Promise<LineRow[]> {
   const [lines] = await pool.query<LineRow[]>(
-    `SELECT order_id, name, qty, note FROM order_items
+    `SELECT id, order_id, name, qty, note FROM order_items
       WHERE order_id IN (?) AND voided_at IS NULL
       ORDER BY created_at, id`,
     [orderIds],

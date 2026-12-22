@@ -89,6 +89,7 @@ describe('quote', () => {
           unit_price_cents: 1100,
           line_cents: 2200,
           note: 'sin pimentón',
+          modifiers: [],
         },
         {
           variant_id: TORTILLA_PINCHO,
@@ -97,6 +98,7 @@ describe('quote', () => {
           unit_price_cents: 350,
           line_cents: 350,
           note: null,
+          modifiers: [],
         },
       ],
       subtotal_cents: 2550,

@@ -3,7 +3,7 @@ import type { Express, Request, Response } from 'express';
 import { z } from 'zod';
 import type { TicketsService } from '../application/tickets.service.js';
 import { actorNames } from './cookies.js';
-import { orderErrors } from './order-checkout.js';
+import { cartLine, orderErrors } from './order-checkout.js';
 
 const openSchema = z
   .strictObject({
@@ -13,18 +13,7 @@ const openSchema = z
   })
   .refine((ticket) => ticket.channel !== 'table' || ticket.table_id !== undefined);
 
-const linesSchema = z.strictObject({
-  items: z
-    .array(
-      z.strictObject({
-        variant_id: z.string().min(1).max(36),
-        qty: z.int().min(1).max(20),
-        note: z.string().trim().min(1).max(140).optional(),
-      }),
-    )
-    .min(1)
-    .max(30),
-});
+const linesSchema = z.strictObject({ items: z.array(cartLine).min(1).max(30) });
 
 const editSchema = z
   .strictObject({

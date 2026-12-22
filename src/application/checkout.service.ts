@@ -6,17 +6,12 @@ import { OrderError } from '../domain/order-state.js';
 import type { CatalogDish } from '../infrastructure/catalog-client.js';
 import type { PromoClient } from '../infrastructure/promo-client.js';
 import { nextNumber } from '../infrastructure/order-counters.js';
-import { findVariants, hasVariants, saveMenu } from '../infrastructure/catalog-variants.repository.js';
+import { saveLineModifiers } from '../infrastructure/order-item-modifiers.repository.js';
 import type { OrderSaga } from './order-saga.js';
+import { createLinePricer, refuseOutOfHours, stockLinesOf, type CartLine, type QuoteLine } from './price-lines.js';
 import type { PickupSlot, SlotsService } from './slots.service.js';
 
 const CHECK_VIOLATION = 3819;
-
-export interface CartLine {
-  variant_id: string;
-  qty: number;
-  note?: string | undefined;
-}
 
 export interface QuoteInput {
   items: CartLine[];
@@ -35,15 +30,6 @@ export interface PlaceInput extends QuoteInput {
   payment_mode?: 'at_pickup' | 'online' | undefined;
   /** The table of an order placed from its QR. */
   table?: { id: string; label: string } | undefined;
-}
-
-export interface QuoteLine {
-  variant_id: string;
-  name: string;
-  qty: number;
-  unit_price_cents: number;
-  line_cents: number;
-  note: string | null;
 }
 
 export interface OrderQuote {
@@ -92,33 +78,12 @@ export function hashToken(token: string): string {
 
 const notAccepting = () => new OrderError(409, 'not_accepting_orders', 'The bar is not taking orders now');
 
-const unavailable = (variantId: string) =>
-  new OrderError(409, 'product_unavailable', 'A product in the cart is not available', { variant_id: variantId });
-
 export function createCheckoutService(deps: CheckoutDeps): CheckoutService {
   const { pool, venueId } = deps;
   const now = deps.now ?? ((): Date => new Date());
   const outbox = createOutbox({ producer: 'ordering', venueId });
 
-  async function priceLines(items: CartLine[]): Promise<QuoteLine[]> {
-    if (!(await hasVariants(pool))) await saveMenu(pool, await deps.readMenu());
-    const variants = await findVariants(
-      pool,
-      items.map((item) => item.variant_id),
-    );
-    return items.map((item) => {
-      const variant = variants.find((candidate) => candidate.variant_id === item.variant_id);
-      if (variant === undefined || !variant.is_available) throw unavailable(item.variant_id);
-      return {
-        variant_id: item.variant_id,
-        name: variant.name,
-        qty: item.qty,
-        unit_price_cents: variant.price_cents,
-        line_cents: variant.price_cents * item.qty,
-        note: item.note ?? null,
-      };
-    });
-  }
+  const priceLines = createLinePricer({ pool, readMenu: deps.readMenu });
 
   /** The free slots of the business date that holds a time: a shift open past 02:00 still belongs to the day before. */
   async function slotsAround(time: Date): Promise<PickupSlot[]> {
@@ -163,7 +128,8 @@ export function createCheckoutService(deps: CheckoutDeps): CheckoutService {
   }
 
   async function price(input: QuoteInput, customerId: string | null) {
-    const items = await priceLines(input.items);
+    const lines = await priceLines(input.items);
+    const items = lines.map((priced) => priced.line);
     const subtotal = items.reduce((sum, item) => sum + item.line_cents, 0);
     const promo = await applyPromo(input.promo_code, subtotal, customerId);
     const quote: OrderQuote = {
@@ -174,7 +140,8 @@ export function createCheckoutService(deps: CheckoutDeps): CheckoutService {
       pickup_at: await pickupAt(input.pickup),
       warnings: promo.warnings,
     };
-    return { quote, promotion_id: promo.promotion_id };
+    refuseOutOfHours(lines, new Date(quote.pickup_at));
+    return { quote, promotion_id: promo.promotion_id, stock: stockLinesOf(lines) };
   }
 
   /** Takes one place of the slot; the CHECK on pickup_slots refuses a place over capacity. */
@@ -209,7 +176,7 @@ export function createCheckoutService(deps: CheckoutDeps): CheckoutService {
     },
 
     async place(tx, input, customerId = null) {
-      const { quote: priced, promotion_id: promotionId } = await price(input, customerId);
+      const { quote: priced, promotion_id: promotionId, stock } = await price(input, customerId);
       const placedAt = now();
       const date = businessDate(placedAt);
       const pickup = new Date(priced.pickup_at);
@@ -249,22 +216,12 @@ export function createCheckoutService(deps: CheckoutDeps): CheckoutService {
           input.table?.label ?? null,
         ],
       );
+      const lines = priced.items.map((item) => ({ ...item, id: randomUUID() }));
       await tx.query('INSERT INTO order_items (id, order_id, variant_id, name, price_cents, qty, note) VALUES ?', [
-        priced.items.map((item) => [
-          randomUUID(),
-          id,
-          item.variant_id,
-          item.name,
-          item.unit_price_cents,
-          item.qty,
-          item.note,
-        ]),
+        lines.map((item) => [item.id, id, item.variant_id, item.name, item.unit_price_cents, item.qty, item.note]),
       ]);
-      await deps.saga.start(
-        tx,
-        id,
-        priced.items.map((item) => ({ variant_id: item.variant_id, qty: item.qty })),
-      );
+      await saveLineModifiers(tx, lines);
+      await deps.saga.start(tx, id, stock);
       await tx.query(
         "INSERT INTO order_events (order_id, type, to_status, actor_kind) VALUES (?, 'created', 'new', 'customer')",
         [id],

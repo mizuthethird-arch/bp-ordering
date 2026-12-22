@@ -125,6 +125,7 @@ const events = await consumeEvents({
   customerData,
   readRules,
   readDish: catalog.readDish,
+  readMenu: catalog.readMenu,
   onError: (error) => logger.error({ err: error }, 'venue event failed'),
 });
 const sagaReplies = await consumeSagaReplies({

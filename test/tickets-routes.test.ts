@@ -346,6 +346,7 @@ describe('POST /api/v1/orders/:id/items', () => {
         unit_price_cents: 1100,
         line_cents: 2200,
         note: 'sin pimentón',
+        modifiers: [],
         station: null,
         version: 1,
         sent_at: null,

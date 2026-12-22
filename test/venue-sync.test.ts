@@ -72,6 +72,7 @@ describe('venue events', () => {
     const onError = vi.fn();
     const consumer = await consumeEvents({
       readDish: () => Promise.resolve(null),
+      readMenu: () => Promise.resolve([]),
       broker,
       pool: db.pool,
       venueId: BAR_PRAZA_VENUE_ID,
