@@ -81,6 +81,7 @@ describe('GET /api/v1/pickup-slots', () => {
   const app = () =>
     buildApp({
       serviceName: 'bp-ordering',
+      display: { ready: vi.fn() },
       pool: db.pool,
       logger: createLogger('silent'),
       broker: {} as Broker,

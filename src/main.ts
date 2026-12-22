@@ -20,6 +20,7 @@ import { createOrderPayments } from './application/order-payments.service.js';
 import { createOrderSaga } from './application/order-saga.js';
 import { createOrderMovesService } from './application/order-moves.service.js';
 import { createConsoleBoardService } from './application/console-board.service.js';
+import { createDisplayService } from './application/display.service.js';
 import { createOrdersService } from './application/orders.service.js';
 import { createSlotsService } from './application/slots.service.js';
 import { createTicketsService } from './application/tickets.service.js';
@@ -84,6 +85,7 @@ const app = buildApp({
   broker,
   orders: createOrdersService({ pool }),
   consoleBoard: createConsoleBoardService({ pool }),
+  display: createDisplayService({ pool }),
   slots,
   checkout: createCheckoutService({
     pool,

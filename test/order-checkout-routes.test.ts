@@ -69,6 +69,7 @@ const app = (promo?: PromoClient) => {
   const slots = createSlotsService({ pool: db.pool, venueId: BAR_PRAZA_VENUE_ID, readRules: vi.fn(), now });
   return buildApp({
     serviceName: 'bp-ordering',
+    display: { ready: vi.fn() },
     pool: db.pool,
     logger: createLogger('silent'),
     broker,

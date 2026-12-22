@@ -23,6 +23,7 @@ const tracking = {
 function listen(): string {
   const app = buildApp({
     serviceName: 'bp-ordering',
+    display: { ready: vi.fn() },
     pool: {} as DbPool,
     logger: createLogger('silent'),
     broker: {} as Broker,
