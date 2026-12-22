@@ -1,7 +1,10 @@
 import { AppError, type DbPool } from '@barpraza/service-kit';
 import type { RowDataPacket } from 'mysql2/promise';
-import { findVariants } from '../infrastructure/catalog-variants.repository.js';
-import { hashToken, type QuoteLine } from './checkout.service.js';
+import { findVariants, type CatalogVariant } from '../infrastructure/catalog-variants.repository.js';
+import { OrderError } from '../domain/order-state.js';
+import { readLineModifiers } from '../infrastructure/order-item-modifiers.repository.js';
+import { hashToken } from './checkout.service.js';
+import { priceLine, type CartLine, type QuoteLine } from './price-lines.js';
 
 export const FINAL_STATUSES = ['collected', 'paid', 'cancelled'];
 const MY_ORDERS_LIMIT = 20;
@@ -34,7 +37,7 @@ export interface MyOrder {
 export interface DroppedLine {
   variant_id: string;
   name: string;
-  reason: 'archived' | 'sold_out';
+  reason: 'archived' | 'sold_out' | 'modifiers_changed';
 }
 
 export interface TrackingService {
@@ -52,6 +55,16 @@ const notFound = () => new AppError('not_found', 'Order not found');
 
 function toChange(row: RowDataPacket): StatusChange {
   return { id: Number(row['id']), status: String(row['to_status']), at: (row['created_at'] as Date).toISOString() };
+}
+
+/** The line at today's prices, or null when its choices are no longer offered. */
+function repriced(variant: CatalogVariant, item: CartLine): QuoteLine | null {
+  try {
+    return priceLine(variant, item).line;
+  } catch (error) {
+    if (error instanceof OrderError) return null;
+    throw error;
+  }
 }
 
 /** Reads what the customer and the staff follow on an order: its status changes, timeline and history. */
@@ -140,7 +153,7 @@ export function createTrackingService(deps: { pool: DbPool }): TrackingService {
 
     async repeat(orderId, customerId) {
       const [lines] = await pool.query<RowDataPacket[]>(
-        `SELECT i.variant_id, i.name, i.qty, i.note FROM order_items i
+        `SELECT i.id, i.variant_id, i.name, i.qty, i.note FROM order_items i
            JOIN orders o ON o.id = i.order_id
           WHERE o.id = ? AND o.customer_id = ? AND i.voided_at IS NULL
           ORDER BY i.created_at, i.id`,
@@ -150,6 +163,10 @@ export function createTrackingService(deps: { pool: DbPool }): TrackingService {
       const variants = await findVariants(
         pool,
         lines.map((line) => String(line['variant_id'])),
+      );
+      const modifiersOf = await readLineModifiers(
+        pool,
+        lines.map((line) => String(line['id'])),
       );
       const items: QuoteLine[] = [];
       const dropped: DroppedLine[] = [];
@@ -161,15 +178,14 @@ export function createTrackingService(deps: { pool: DbPool }): TrackingService {
         } else if (!variant.is_available) {
           dropped.push({ variant_id: variantId, name: variant.name, reason: 'sold_out' });
         } else {
-          const qty = Number(line['qty']);
-          items.push({
+          const item = repriced(variant, {
             variant_id: variantId,
-            name: variant.name,
-            qty,
-            unit_price_cents: variant.price_cents,
-            line_cents: variant.price_cents * qty,
-            note: line['note'] as string | null,
+            qty: Number(line['qty']),
+            note: (line['note'] as string | null) ?? undefined,
+            modifiers: modifiersOf(String(line['id'])).map((modifier) => modifier.id),
           });
+          if (item === null) dropped.push({ variant_id: variantId, name: variant.name, reason: 'modifiers_changed' });
+          else items.push(item);
         }
       }
       return { items, dropped };

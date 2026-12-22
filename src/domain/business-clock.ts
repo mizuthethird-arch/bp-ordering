@@ -43,6 +43,11 @@ const wallClock = new Intl.DateTimeFormat('en-CA', {
   hourCycle: 'h23',
 });
 
+/** The Madrid wall-clock time of an instant as HH:MM. */
+export function clockTime(at: Date): string {
+  return wallClock.format(at).slice(-5);
+}
+
 /** How far Madrid is ahead of UTC at an instant on a whole minute. */
 function offsetMs(at: number): number {
   const parts = Object.fromEntries(wallClock.formatToParts(at).map((part) => [part.type, part.value]));

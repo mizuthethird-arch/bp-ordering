@@ -4,10 +4,10 @@ import type { PoolConnection, RowDataPacket } from 'mysql2/promise';
 import { businessDate } from '../domain/business-clock.js';
 import { OrderError } from '../domain/order-state.js';
 import type { CatalogDish } from '../infrastructure/catalog-client.js';
-import { findVariants, hasVariants, saveMenu } from '../infrastructure/catalog-variants.repository.js';
+import { readLineModifiers, saveLineModifiers } from '../infrastructure/order-item-modifiers.repository.js';
 import { nextNumber } from '../infrastructure/order-counters.js';
 import type { ActorNames } from './order-moves.service.js';
-import type { CartLine } from './checkout.service.js';
+import { createLinePricer, refuseOutOfHours, type CartLine, type QuoteLine } from './price-lines.js';
 
 const KITCHEN = 'kitchen';
 
@@ -28,14 +28,8 @@ export interface VoidInput {
   reason?: string | undefined;
 }
 
-export interface TicketLine {
+export interface TicketLine extends QuoteLine {
   id: string;
-  variant_id: string;
-  name: string;
-  qty: number;
-  unit_price_cents: number;
-  line_cents: number;
-  note: string | null;
   station: string | null;
   version: number;
   sent_at: string | null;
@@ -92,6 +86,10 @@ async function readTicket(db: PoolConnection, orderId: string): Promise<Ticket> 
        FROM order_items WHERE order_id = ? ORDER BY seq`,
     [orderId],
   );
+  const modifiersOf = await readLineModifiers(
+    db,
+    lines.map((line) => String(line['id'])),
+  );
   return {
     id: String(row['id']),
     number: String(row['number']),
@@ -109,6 +107,7 @@ async function readTicket(db: PoolConnection, orderId: string): Promise<Ticket> 
       unit_price_cents: Number(line['price_cents']),
       line_cents: Number(line['price_cents']) * Number(line['qty']),
       note: line['note'] as string | null,
+      modifiers: modifiersOf(String(line['id'])),
       station: line['station'] as string | null,
       version: Number(line['version']),
       sent_at: iso(line['sent_at']),
@@ -177,20 +176,7 @@ export function createTicketsService(deps: TicketsDeps): TicketsService {
   const { pool } = deps;
   const now = deps.now ?? ((): Date => new Date());
 
-  async function priceLines(items: CartLine[]) {
-    if (!(await hasVariants(pool))) await saveMenu(pool, await deps.readMenu());
-    const variants = await findVariants(
-      pool,
-      items.map((item) => item.variant_id),
-    );
-    return items.map((item) => {
-      const variant = variants.find((candidate) => candidate.variant_id === item.variant_id);
-      if (variant === undefined || !variant.is_available) {
-        throw new OrderError(409, 'product_unavailable', 'A product is not available', { variant_id: item.variant_id });
-      }
-      return { ...item, name: variant.name, price_cents: variant.price_cents };
-    });
-  }
+  const priceLines = createLinePricer({ pool, readMenu: deps.readMenu });
 
   async function tableLabelOf(orderId: string): Promise<string | null> {
     const [rows] = await pool.query<RowDataPacket[]>('SELECT table_id FROM orders WHERE id = ?', [orderId]);
@@ -243,13 +229,16 @@ export function createTicketsService(deps: TicketsDeps): TicketsService {
       await lockOpenTicket(tx, orderId, staff.venueId);
       const priced = await priceLines(items);
       const at = now();
-      for (const line of priced) {
+      refuseOutOfHours(priced, at);
+      const lines = priced.map((item) => ({ ...item.line, id: randomUUID() }));
+      for (const line of lines) {
         await tx.query(
           `INSERT INTO order_items (id, order_id, variant_id, name, price_cents, qty, note, created_at)
            VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-          [randomUUID(), orderId, line.variant_id, line.name, line.price_cents, line.qty, line.note ?? null, at],
+          [line.id, orderId, line.variant_id, line.name, line.unit_price_cents, line.qty, line.note, at],
         );
       }
+      await saveLineModifiers(tx, lines);
       await updateTotal(tx, orderId);
       return readTicket(tx, orderId);
     },
@@ -314,7 +303,13 @@ export function createTicketsService(deps: TicketsDeps): TicketsService {
             table_label: tableLabel,
             items: ticket.lines
               .filter(({ id }) => itemIds.includes(id))
-              .map(({ id, name, qty, note }) => ({ id, name, qty, note })),
+              .map(({ id, name, qty, note, modifiers }) => ({
+                id,
+                name,
+                qty,
+                note,
+                ...(modifiers.length > 0 && { modifiers: modifiers.map((modifier) => modifier.name) }),
+              })),
           },
         });
         return ticket;

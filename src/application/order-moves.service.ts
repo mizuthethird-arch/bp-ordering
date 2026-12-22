@@ -2,7 +2,9 @@ import { createOutbox, withTransaction, type DbPool, type StaffIdentity } from '
 import type { PoolConnection, RowDataPacket } from 'mysql2/promise';
 import { canMove, OrderError } from '../domain/order-state.js';
 import type { StockPort } from '../ports/stock.js';
-import { hashToken, type QuoteLine } from './checkout.service.js';
+import { readLineModifiers } from '../infrastructure/order-item-modifiers.repository.js';
+import { hashToken } from './checkout.service.js';
+import type { QuoteLine } from './price-lines.js';
 
 export interface OrderDetail {
   id: string;
@@ -46,9 +48,13 @@ async function detail(db: Db, where: string, params: string[]): Promise<OrderDet
   const row = rows[0];
   if (row === undefined) throw notFound();
   const [lines] = await db.query<RowDataPacket[]>(
-    `SELECT variant_id, name, qty, price_cents, note FROM order_items
+    `SELECT id, variant_id, name, qty, price_cents, note FROM order_items
       WHERE order_id = ? AND voided_at IS NULL ORDER BY created_at, id`,
     [row['id']],
+  );
+  const modifiersOf = await readLineModifiers(
+    db,
+    lines.map((line) => String(line['id'])),
   );
   return {
     id: String(row['id']),
@@ -66,6 +72,7 @@ async function detail(db: Db, where: string, params: string[]): Promise<OrderDet
       unit_price_cents: Number(line['price_cents']),
       line_cents: Number(line['price_cents']) * Number(line['qty']),
       note: line['note'] as string | null,
+      modifiers: modifiersOf(String(line['id'])),
     })),
   };
 }

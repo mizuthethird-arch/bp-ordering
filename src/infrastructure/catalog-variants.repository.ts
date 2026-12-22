@@ -1,5 +1,7 @@
 import type { DbPool } from '@barpraza/service-kit';
 import type { PoolConnection, RowDataPacket } from 'mysql2/promise';
+import type { ModifierGroup } from '../domain/line-modifiers.js';
+import type { SaleHours } from '../domain/sale-hours.js';
 import type { CatalogDish } from './catalog-client.js';
 
 export interface CatalogVariant {
@@ -7,6 +9,9 @@ export interface CatalogVariant {
   name: string;
   price_cents: number;
   is_available: boolean;
+  modifier_groups: ModifierGroup[];
+  /** When a combo is sold; null for a dish. */
+  sale_hours: SaleHours | null;
 }
 
 type Db = DbPool | PoolConnection;
@@ -28,15 +33,29 @@ export async function saveDish(db: Db, productId: string, dish: CatalogDish | nu
     variant.price_cents,
     dish.is_available ? 1 : 0,
     now,
+    JSON.stringify(dish.modifier_groups ?? []),
+    dish.sale_hours === undefined ? null : JSON.stringify(dish.sale_hours),
+    dish.sale_hours === undefined ? 0 : 1,
   ]);
   await db.query(
-    'INSERT INTO catalog_variants (variant_id, product_id, name, price_cents, is_available, read_at) VALUES ?',
+    `INSERT INTO catalog_variants
+       (variant_id, product_id, name, price_cents, is_available, read_at, modifier_groups, sale_hours, is_bundle)
+     VALUES ?`,
     [rows],
   );
 }
 
 export async function saveMenu(db: Db, dishes: CatalogDish[]): Promise<void> {
   for (const dish of dishes) await saveDish(db, dish.id, dish);
+}
+
+/** Replaces ordering's copy of every combo with the combos of the menu. */
+export async function saveBundles(db: Db, dishes: CatalogDish[]): Promise<void> {
+  await db.query('DELETE FROM catalog_variants WHERE is_bundle = 1');
+  await saveMenu(
+    db,
+    dishes.filter((dish) => dish.sale_hours !== undefined),
+  );
 }
 
 export async function hasVariants(db: Db): Promise<boolean> {
@@ -47,7 +66,7 @@ export async function hasVariants(db: Db): Promise<boolean> {
 export async function findVariants(db: Db, variantIds: string[]): Promise<CatalogVariant[]> {
   if (variantIds.length === 0) return [];
   const [rows] = await db.query<RowDataPacket[]>(
-    `SELECT variant_id, name, price_cents, is_available FROM catalog_variants
+    `SELECT variant_id, name, price_cents, is_available, modifier_groups, sale_hours FROM catalog_variants
       WHERE variant_id IN (?) ORDER BY price_cents, variant_id`,
     [variantIds],
   );
@@ -56,5 +75,7 @@ export async function findVariants(db: Db, variantIds: string[]): Promise<Catalo
     name: String(row['name']),
     price_cents: Number(row['price_cents']),
     is_available: row['is_available'] === 1,
+    modifier_groups: (row['modifier_groups'] ?? []) as ModifierGroup[],
+    sale_hours: row['sale_hours'] as SaleHours | null,
   }));
 }

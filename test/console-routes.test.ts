@@ -24,7 +24,7 @@ const BOARD = {
       minutes_waiting: 10,
       late: false,
       table_label: null,
-      lines: [{ name: 'Caña', qty: 2, note: null }],
+      lines: [{ name: 'Caña', qty: 2, note: null, modifiers: [] }],
     },
   ],
   preparing: [],
