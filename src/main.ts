@@ -32,7 +32,7 @@ import { createPaymentRequests } from './infrastructure/payment-adapters.js';
 import { stockFor } from './infrastructure/stock-adapters.js';
 import { createBookingClient } from './infrastructure/booking-client.js';
 import { createCatalogClient } from './infrastructure/catalog-client.js';
-import { createVenueClient } from './infrastructure/venue-client.js';
+import { createTableLabelReader, createVenueClient } from './infrastructure/venue-client.js';
 import { createPromoClient } from './infrastructure/promo-client.js';
 
 const config = loadOrderingConfig();
@@ -95,7 +95,11 @@ const app = buildApp({
   }),
   moves: createOrderMovesService({ pool, stock: stockFor(config.INVENTORY_RESERVE, config.VENUE_ID) }),
   tracking: createTrackingService({ pool }),
-  tickets: createTicketsService({ pool, readMenu: catalog.readMenu }),
+  tickets: createTicketsService({
+    pool,
+    readMenu: catalog.readMenu,
+    readTableLabel: createTableLabelReader({ venueUrl: config.VENUE_URL, getServiceToken: auth.getServiceToken }),
+  }),
   history: createOrderHistory({ pool }),
   customerData,
   totals: createOrderTotals({ pool }),

@@ -18,6 +18,8 @@ const rulesSchema = z.object({
   closures: z.array(z.object({ date: z.string(), shifts: z.array(shift) })),
 });
 
+const tableSchema = z.object({ label: z.string() });
+
 export interface VenueClientOptions {
   venueUrl: string;
   getServiceToken: (scope: string) => Promise<string>;
@@ -33,5 +35,21 @@ export function createVenueClient(options: VenueClientOptions): () => Promise<Ve
     });
     if (!response.ok) throw new Error(`venue rules request failed: ${String(response.status)}`);
     return rulesSchema.parse(await response.json());
+  };
+}
+
+/** Reads the label of a table from bp-venue. Without an answer it is null, so the kitchen still gets its lines. */
+export function createTableLabelReader(options: VenueClientOptions): (tableId: string) => Promise<string | null> {
+  return async (tableId) => {
+    try {
+      const token = await options.getServiceToken('venue.tables');
+      const response = await fetch(`${options.venueUrl}/internal/venue/tables/${encodeURIComponent(tableId)}`, {
+        headers: { authorization: `Bearer ${token}` },
+        signal: AbortSignal.timeout(TIMEOUT_MS),
+      });
+      return tableSchema.parse(await response.json()).label;
+    } catch {
+      return null;
+    }
   };
 }
