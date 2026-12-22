@@ -9,6 +9,7 @@ import {
 } from '@barpraza/service-kit';
 import {
   BAR_PRAZA_VENUE_ID,
+  expectEventMatches,
   expectMatchesOpenApi,
   startMysql,
   startTestJwks,
@@ -42,6 +43,7 @@ let owner: string;
 let floor: string;
 let kitchen: string;
 const readMenu = vi.fn();
+const readTableLabel = vi.fn<(tableId: string) => Promise<string | null>>();
 
 beforeAll(async () => {
   mysql = await startMysql();
@@ -77,6 +79,7 @@ beforeEach(async () => {
   await saveRules(db.pool, BAR_PRAZA_VENUE_ID, venueRules());
   await saveMenu(db.pool, [dish(), tortilla()]);
   readMenu.mockReset();
+  readTableLabel.mockReset().mockResolvedValue(null);
 });
 
 const app = () => {
@@ -98,7 +101,7 @@ const app = () => {
     }),
     moves: createOrderMovesService({ pool: db.pool, now }),
     tracking: createTrackingService({ pool: db.pool }),
-    tickets: createTicketsService({ pool: db.pool, readMenu, now }),
+    tickets: createTicketsService({ pool: db.pool, readMenu, readTableLabel, now }),
     history: { page: vi.fn() },
     customerData: { ordersOf: vi.fn(), erase: vi.fn() },
     totals: { find: vi.fn() },
@@ -585,7 +588,20 @@ describe('POST /api/v1/orders/:id/send-to-kitchen', () => {
     expect(await outbox()).toEqual([
       {
         type: 'order.items_sent',
-        data: { order_id: ticket.id, item_ids: ticket.lines.map((line) => line.id), station: 'kitchen' },
+        data: {
+          order_id: ticket.id,
+          item_ids: ticket.lines.map((line) => line.id),
+          station: 'kitchen',
+          ticket: {
+            number: ticket.number,
+            channel: 'bar',
+            table_label: null,
+            items: [
+              { id: lineAt(ticket, 0).id, name: 'Pulpo á feira · Media', qty: 2, note: 'sin pimentón' },
+              { id: lineAt(ticket, 1).id, name: 'Tortilla de patatas', qty: 1, note: null },
+            ],
+          },
+        },
       },
     ]);
     expect((await eventTypes(ticket.id)).map((event) => event.type)).toEqual(['created', 'items_sent']);
@@ -600,8 +616,61 @@ describe('POST /api/v1/orders/:id/send-to-kitchen', () => {
     await db.pool.query('DELETE FROM outbox');
     await send(server, ticket.id);
     expect(await outbox()).toEqual([
-      { type: 'order.items_sent', data: { order_id: ticket.id, item_ids: [newLine.id], station: 'kitchen' } },
+      {
+        type: 'order.items_sent',
+        data: {
+          order_id: ticket.id,
+          item_ids: [newLine.id],
+          station: 'kitchen',
+          ticket: {
+            number: ticket.number,
+            channel: 'bar',
+            table_label: null,
+            items: [{ id: newLine.id, name: 'Pulpo á feira · Ración', qty: 1, note: null }],
+          },
+        },
+      },
     ]);
+  });
+
+  /** Opens a ticket with one line, sends it and returns the stored order.items_sent message. */
+  const sendOne = async (body: unknown) => {
+    const server = app();
+    const opened = await openTicket(server, 'one', body);
+    const id = (opened.body as TicketBody).id;
+    await addItems(server, id, 'one-line', [{ variant_id: PULPO_MEDIA, qty: 1 }]);
+    expect((await send(server, id)).status).toBe(200);
+    const [rows] = await db.pool.query<RowDataPacket[]>('SELECT payload FROM outbox');
+    return rows[0]?.['payload'] as { data: { ticket: unknown } };
+  };
+
+  it('puts the label of the table on the ticket', async () => {
+    readTableLabel.mockResolvedValue('4');
+    const event = await sendOne({ channel: 'table', table_id: 'mesa-4' });
+    expect(event.data.ticket).toMatchObject({ channel: 'table', table_label: '4' });
+    expect(readTableLabel).toHaveBeenCalledWith('mesa-4');
+    expectEventMatches(event, 'order.items_sent');
+  });
+
+  it('sends the lines without a label when the table cannot be read', async () => {
+    const event = await sendOne({ channel: 'table', table_id: 'mesa-4' });
+    expect(event.data.ticket).toMatchObject({ channel: 'table', table_label: null });
+    expectEventMatches(event, 'order.items_sent');
+  });
+
+  it.each([[{ channel: 'bar' }], [{ channel: 'phone', customer_name: 'Xan' }]])(
+    'asks for no table for %j',
+    async (body) => {
+      const event = await sendOne(body);
+      expect(event.data.ticket).toMatchObject({ channel: body.channel, table_label: null });
+      expect(readTableLabel).not.toHaveBeenCalled();
+    },
+  );
+
+  it('never puts the name of the customer in the event', async () => {
+    const event = await sendOne({ channel: 'phone', customer_name: 'Xan Quintela' });
+    expect(JSON.stringify(event)).not.toContain('Xan');
+    expect(JSON.stringify(event)).not.toContain('customer_name');
   });
 
   it('refuses a ticket with nothing new with 409 nothing_to_send', async () => {

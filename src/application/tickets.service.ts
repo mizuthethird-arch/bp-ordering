@@ -71,6 +71,8 @@ export interface TicketsService {
 export interface TicketsDeps {
   pool: DbPool;
   readMenu: () => Promise<CatalogDish[]>;
+  /** Reads the label of a table for the kitchen, or null when it cannot be read. */
+  readTableLabel: (tableId: string) => Promise<string | null>;
   now?: () => Date;
 }
 
@@ -190,6 +192,12 @@ export function createTicketsService(deps: TicketsDeps): TicketsService {
     });
   }
 
+  async function tableLabelOf(orderId: string): Promise<string | null> {
+    const [rows] = await pool.query<RowDataPacket[]>('SELECT table_id FROM orders WHERE id = ?', [orderId]);
+    const tableId = rows[0]?.['table_id'] as string | null | undefined;
+    return tableId ? deps.readTableLabel(tableId) : null;
+  }
+
   return {
     listOpen: (staff) =>
       withTransaction(pool, async (tx) => {
@@ -280,8 +288,9 @@ export function createTicketsService(deps: TicketsDeps): TicketsService {
         return readTicket(tx, orderId);
       }),
 
-    sendToKitchen: (orderId, staff, names) =>
-      withTransaction(pool, async (tx) => {
+    async sendToKitchen(orderId, staff, names) {
+      const tableLabel = await tableLabelOf(orderId);
+      return withTransaction(pool, async (tx) => {
         await lockOpenTicket(tx, orderId, staff.venueId);
         const [rows] = await tx.query<RowDataPacket[]>(
           `SELECT id FROM order_items WHERE order_id = ? AND sent_at IS NULL AND voided_at IS NULL
@@ -294,9 +303,23 @@ export function createTicketsService(deps: TicketsDeps): TicketsService {
         await tx.query('UPDATE order_items SET sent_at = ?, station = ? WHERE id IN (?)', [at, KITCHEN, itemIds]);
         await recordEvent(tx, orderId, 'items_sent', staff, names, at);
         const outbox = createOutbox({ producer: 'ordering', venueId: staff.venueId });
-        await outbox.enqueue(tx, 'order.items_sent', { order_id: orderId, item_ids: itemIds, station: KITCHEN });
-        return readTicket(tx, orderId);
-      }),
+        const ticket = await readTicket(tx, orderId);
+        await outbox.enqueue(tx, 'order.items_sent', {
+          order_id: orderId,
+          item_ids: itemIds,
+          station: KITCHEN,
+          ticket: {
+            number: ticket.number,
+            channel: ticket.channel as OpenTicketInput['channel'],
+            table_label: tableLabel,
+            items: ticket.lines
+              .filter(({ id }) => itemIds.includes(id))
+              .map(({ id, name, qty, note }) => ({ id, name, qty, note })),
+          },
+        });
+        return ticket;
+      });
+    },
 
     markServed: (orderId, itemId, staff) =>
       withTransaction(pool, async (tx) => {
