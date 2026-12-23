@@ -5,6 +5,7 @@ import { businessDate } from '../domain/business-clock.js';
 import { OrderError } from '../domain/order-state.js';
 import type { CatalogDish } from '../infrastructure/catalog-client.js';
 import { readLineModifiers, saveLineModifiers } from '../infrastructure/order-item-modifiers.repository.js';
+import { saveLineVatRates } from '../infrastructure/order-vat.repository.js';
 import { nextNumber } from '../infrastructure/order-counters.js';
 import type { ActorNames } from './order-moves.service.js';
 import { createLinePricer, refuseOutOfHours, type CartLine, type QuoteLine } from './price-lines.js';
@@ -239,6 +240,10 @@ export function createTicketsService(deps: TicketsDeps): TicketsService {
         );
       }
       await saveLineModifiers(tx, lines);
+      await saveLineVatRates(
+        tx,
+        lines.map((line) => line.id),
+      );
       await updateTotal(tx, orderId);
       return readTicket(tx, orderId);
     },

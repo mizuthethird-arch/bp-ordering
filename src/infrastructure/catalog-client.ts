@@ -24,7 +24,14 @@ const dishSchema = z.object({
   id: z.string(),
   name: z.string(),
   is_available: z.boolean(),
-  variants: z.array(z.object({ id: z.string(), name: z.string(), price_cents: z.int().min(0) })),
+  variants: z.array(
+    z.object({
+      id: z.string(),
+      name: z.string(),
+      price_cents: z.int().min(0),
+      vat_rate_bp: z.int().min(0).optional(),
+    }),
+  ),
   modifier_groups: z.array(groupSchema).optional(),
 });
 

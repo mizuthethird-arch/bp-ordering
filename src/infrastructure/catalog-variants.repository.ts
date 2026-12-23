@@ -14,6 +14,8 @@ export interface CatalogVariant {
   sale_hours: SaleHours | null;
 }
 
+export const DEFAULT_VAT_RATE_BP = 1000;
+
 type Db = DbPool | PoolConnection;
 
 /** "Pulpo á feira · Media"; a dish with a single variant keeps its own name. */
@@ -36,10 +38,12 @@ export async function saveDish(db: Db, productId: string, dish: CatalogDish | nu
     JSON.stringify(dish.modifier_groups ?? []),
     dish.sale_hours === undefined ? null : JSON.stringify(dish.sale_hours),
     dish.sale_hours === undefined ? 0 : 1,
+    variant.vat_rate_bp ?? DEFAULT_VAT_RATE_BP,
   ]);
   await db.query(
     `INSERT INTO catalog_variants
-       (variant_id, product_id, name, price_cents, is_available, read_at, modifier_groups, sale_hours, is_bundle)
+       (variant_id, product_id, name, price_cents, is_available, read_at, modifier_groups, sale_hours, is_bundle,
+        vat_rate_bp)
      VALUES ?`,
     [rows],
   );

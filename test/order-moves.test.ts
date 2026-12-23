@@ -9,6 +9,7 @@ import { saveMenu } from '../src/infrastructure/catalog-variants.repository.js';
 import { saveRules } from '../src/infrastructure/venue-rules.repository.js';
 import { withTransaction } from '@barpraza/service-kit';
 import { PULPO_MEDIA, dish } from './catalog-fixtures.js';
+import { insertLine } from './order-fixtures.js';
 import { venueRules } from './venue-fixtures.js';
 
 const OTHER_VENUE = '22222222-2222-2222-2222-222222222222';
@@ -28,6 +29,21 @@ afterAll(async () => {
   await db.drop();
   await mysql.stop();
 });
+async function place(): Promise<PlacedOrder> {
+  const slots = createSlotsService({ pool: db.pool, venueId: BAR_PRAZA_VENUE_ID, readRules: vi.fn(), now });
+  const checkout = createCheckoutService({
+    pool: db.pool,
+    venueId: BAR_PRAZA_VENUE_ID,
+    saga: { start: startSaga },
+    slots,
+    readMenu: vi.fn(),
+    now,
+  });
+  return withTransaction(db.pool, (tx) =>
+    checkout.place(tx, { items: [{ variant_id: PULPO_MEDIA, qty: 2 }], pickup: 'asap', customer_name: 'Ana' }),
+  );
+}
+
 beforeEach(async () => {
   for (const table of [
     'order_events',
@@ -42,18 +58,7 @@ beforeEach(async () => {
   }
   await saveRules(db.pool, BAR_PRAZA_VENUE_ID, venueRules());
   await saveMenu(db.pool, [dish()]);
-  const slots = createSlotsService({ pool: db.pool, venueId: BAR_PRAZA_VENUE_ID, readRules: vi.fn(), now });
-  const checkout = createCheckoutService({
-    pool: db.pool,
-    venueId: BAR_PRAZA_VENUE_ID,
-    saga: { start: startSaga },
-    slots,
-    readMenu: vi.fn(),
-    now,
-  });
-  placed = await withTransaction(db.pool, (tx) =>
-    checkout.place(tx, { items: [{ variant_id: PULPO_MEDIA, qty: 2 }], pickup: 'asap', customer_name: 'Ana' }),
-  );
+  placed = await place();
   await db.pool.query('DELETE FROM outbox');
 });
 
@@ -122,7 +127,15 @@ describe('moving an order', () => {
         type: 'order.status_changed',
         data: { order_id: placed.id, from: 'preparing', to: 'ready', actor_kind: 'staff' },
       },
-      { type: 'order.collected', data: { order_id: placed.id, customer_id: null, total_cents: 2200 } },
+      {
+        type: 'order.collected',
+        data: {
+          order_id: placed.id,
+          customer_id: null,
+          total_cents: 2200,
+          vat_lines: [{ vat_rate_bp: 1000, total_cents: 2200 }],
+        },
+      },
       {
         type: 'order.status_changed',
         data: { order_id: placed.id, from: 'ready', to: 'collected', actor_kind: 'staff' },
@@ -141,6 +154,26 @@ describe('moving an order', () => {
       { from_status: 'preparing', to_status: 'ready', staff_id: 'staff-1' },
       { from_status: 'ready', to_status: 'collected', staff_id: 'staff-1' },
     ]);
+  });
+
+  it('sends the total by VAT rate, with the rates of the moment of the order and the discount shared out', async () => {
+    const rate = (vat_rate_bp: number) =>
+      dish({ variants: [{ id: PULPO_MEDIA, name: 'Media', price_cents: 1100, vat_rate_bp }] });
+    await saveMenu(db.pool, [rate(2100)]);
+    const order = await place();
+    await saveMenu(db.pool, [rate(1000)]);
+    await insertLine(db.pool, order.id, { name: 'Pan', qty: 1, priceCents: 1100 });
+    await insertLine(db.pool, order.id, { name: 'Anulado', qty: 1, priceCents: 900, voided: true });
+    await db.pool.query('UPDATE orders SET total_cents = 3000 WHERE id = ?', [order.id]);
+    for (const to of ['preparing', 'ready', 'collected'] as const) await moves().move(order.id, to, STAFF);
+    const collected = (await events()).find((event) => event.type === 'order.collected');
+    expect(collected?.data).toMatchObject({
+      total_cents: 3000,
+      vat_lines: [
+        { vat_rate_bp: 1000, total_cents: 1000 },
+        { vat_rate_bp: 2100, total_cents: 2000 },
+      ],
+    });
   });
 
   it('refuses a move the state machine does not allow with 409 invalid_transition', async () => {

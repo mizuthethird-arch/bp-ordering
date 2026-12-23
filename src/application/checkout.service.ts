@@ -7,6 +7,7 @@ import type { CatalogDish } from '../infrastructure/catalog-client.js';
 import type { PromoClient } from '../infrastructure/promo-client.js';
 import { nextNumber } from '../infrastructure/order-counters.js';
 import { saveLineModifiers } from '../infrastructure/order-item-modifiers.repository.js';
+import { saveLineVatRates } from '../infrastructure/order-vat.repository.js';
 import type { OrderSaga } from './order-saga.js';
 import { createLinePricer, refuseOutOfHours, stockLinesOf, type CartLine, type QuoteLine } from './price-lines.js';
 import type { PickupSlot, SlotsService } from './slots.service.js';
@@ -221,6 +222,10 @@ export function createCheckoutService(deps: CheckoutDeps): CheckoutService {
         lines.map((item) => [item.id, id, item.variant_id, item.name, item.unit_price_cents, item.qty, item.note]),
       ]);
       await saveLineModifiers(tx, lines);
+      await saveLineVatRates(
+        tx,
+        lines.map((line) => line.id),
+      );
       await deps.saga.start(tx, id, stock);
       await tx.query(
         "INSERT INTO order_events (order_id, type, to_status, actor_kind) VALUES (?, 'created', 'new', 'customer')",
