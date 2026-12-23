@@ -157,6 +157,7 @@ describe('catalog copy', () => {
         is_available: false,
         modifier_groups: [],
         sale_hours: null,
+        offers: [],
       },
       {
         variant_id: PULPO_ENTERA,
@@ -165,6 +166,7 @@ describe('catalog copy', () => {
         is_available: false,
         modifier_groups: [],
         sale_hours: null,
+        offers: [],
       },
     ]);
   });
@@ -179,6 +181,7 @@ describe('catalog copy', () => {
         is_available: true,
         modifier_groups: [],
         sale_hours: null,
+        offers: [],
       },
     ]);
   });
@@ -194,6 +197,7 @@ describe('catalog copy', () => {
         is_available: true,
         modifier_groups: [],
         sale_hours: null,
+        offers: [],
       },
     ]);
   });
@@ -214,6 +218,13 @@ describe('catalog copy', () => {
 });
 
 describe('catalog copy of modifiers and bundles', () => {
+  it('stores the offers of each size', async () => {
+    const offer = { price_cents: 280, days: [5], starts_at: '17:00', ends_at: '24:00', channels: ['bar'] };
+    const variants = tortilla().variants.map((variant) => ({ ...variant, offers: [offer] }));
+    await saveDish(db.pool, TORTILLA, { ...tortilla(), variants });
+    expect((await findVariants(db.pool, [TORTILLA_PINCHO]))[0]?.offers).toEqual([offer]);
+  });
+
   it('stores the modifier groups of a dish and the hours of a bundle', async () => {
     await saveMenu(db.pool, [burger(), menuDelDia()]);
     expect(await findVariants(db.pool, [BURGER_UNICA, MENU])).toEqual([
@@ -224,6 +235,7 @@ describe('catalog copy of modifiers and bundles', () => {
         is_available: true,
         modifier_groups: [PUNTO, EXTRAS],
         sale_hours: null,
+        offers: [],
       },
       {
         variant_id: MENU,
@@ -232,6 +244,7 @@ describe('catalog copy of modifiers and bundles', () => {
         is_available: true,
         modifier_groups: menuDelDia().modifier_groups,
         sale_hours: menuDelDia().sale_hours,
+        offers: [],
       },
     ]);
   });

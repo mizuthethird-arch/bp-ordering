@@ -39,7 +39,7 @@ describe('migrations', () => {
     ['orders', ['discount_cents', 'promotion_id']],
     ['orders', ['table_label']],
     ['order_item_modifiers', ['order_item_id', 'modifier_id', 'group_name', 'name', 'price_delta_cents', 'sort']],
-    ['catalog_variants', ['modifier_groups', 'sale_hours', 'is_bundle', 'vat_rate_bp']],
+    ['catalog_variants', ['modifier_groups', 'sale_hours', 'is_bundle', 'vat_rate_bp', 'offers']],
     ['order_items', ['vat_rate_bp']],
   ])('gives %s its columns', async (table, expected) => {
     expect(await columns(table)).toEqual(expect.arrayContaining(expected));

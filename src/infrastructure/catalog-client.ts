@@ -20,6 +20,14 @@ const groupSchema = z.object({
   modifiers: z.array(optionSchema),
 });
 
+const offerSchema = z.object({
+  price_cents: z.int().min(0),
+  days: z.array(z.int()),
+  starts_at: z.string(),
+  ends_at: z.string(),
+  channels: z.array(z.string()),
+});
+
 const dishSchema = z.object({
   id: z.string(),
   name: z.string(),
@@ -30,6 +38,7 @@ const dishSchema = z.object({
       name: z.string(),
       price_cents: z.int().min(0),
       vat_rate_bp: z.int().min(0).optional(),
+      offers: z.array(offerSchema).optional(),
     }),
   ),
   modifier_groups: z.array(groupSchema).optional(),

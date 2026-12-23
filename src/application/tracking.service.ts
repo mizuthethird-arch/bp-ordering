@@ -4,7 +4,7 @@ import { findVariants, type CatalogVariant } from '../infrastructure/catalog-var
 import { OrderError } from '../domain/order-state.js';
 import { readLineModifiers } from '../infrastructure/order-item-modifiers.repository.js';
 import { hashToken } from './checkout.service.js';
-import { priceLine, type CartLine, type QuoteLine } from './price-lines.js';
+import { priceLine, type CartLine, type QuoteLine, type Sale } from './price-lines.js';
 
 export const FINAL_STATUSES = ['collected', 'paid', 'cancelled'];
 const MY_ORDERS_LIMIT = 20;
@@ -58,9 +58,9 @@ function toChange(row: RowDataPacket): StatusChange {
 }
 
 /** The line at today's prices, or null when its choices are no longer offered. */
-function repriced(variant: CatalogVariant, item: CartLine): QuoteLine | null {
+function repriced(variant: CatalogVariant, item: CartLine, sale: Sale): QuoteLine | null {
   try {
-    return priceLine(variant, item).line;
+    return priceLine(variant, item, sale).line;
   } catch (error) {
     if (error instanceof OrderError) return null;
     throw error;
@@ -68,8 +68,9 @@ function repriced(variant: CatalogVariant, item: CartLine): QuoteLine | null {
 }
 
 /** Reads what the customer and the staff follow on an order: its status changes, timeline and history. */
-export function createTrackingService(deps: { pool: DbPool }): TrackingService {
+export function createTrackingService(deps: { pool: DbPool; now?: () => Date }): TrackingService {
   const { pool } = deps;
+  const now = deps.now ?? ((): Date => new Date());
 
   async function latest(
     orderId: string,
@@ -168,6 +169,7 @@ export function createTrackingService(deps: { pool: DbPool }): TrackingService {
         pool,
         lines.map((line) => String(line['id'])),
       );
+      const sale: Sale = { channel: 'app', at: now() };
       const items: QuoteLine[] = [];
       const dropped: DroppedLine[] = [];
       for (const line of lines) {
@@ -178,12 +180,13 @@ export function createTrackingService(deps: { pool: DbPool }): TrackingService {
         } else if (!variant.is_available) {
           dropped.push({ variant_id: variantId, name: variant.name, reason: 'sold_out' });
         } else {
-          const item = repriced(variant, {
+          const repeated: CartLine = {
             variant_id: variantId,
             qty: Number(line['qty']),
             note: (line['note'] as string | null) ?? undefined,
             modifiers: modifiersOf(String(line['id'])).map((modifier) => modifier.id),
-          });
+          };
+          const item = repriced(variant, repeated, sale);
           if (item === null) dropped.push({ variant_id: variantId, name: variant.name, reason: 'modifiers_changed' });
           else items.push(item);
         }
