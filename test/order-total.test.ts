@@ -33,6 +33,7 @@ describe('order totals', () => {
     expect(await totals.find(id)).toEqual({
       order_id: id,
       venue_id: VENUE_ID,
+      number: '#1',
       status: 'new',
       total_cents: 1850,
       items: [],
@@ -55,6 +56,7 @@ describe('order totals', () => {
     expect(await totals.find(id)).toEqual({
       order_id: id,
       venue_id: VENUE_ID,
+      number: '#1',
       status: 'new',
       total_cents: 400,
       items: [],

@@ -11,6 +11,7 @@ export interface OrderLine {
 export interface OrderTotal {
   order_id: string;
   venue_id: string;
+  number: string;
   status: string;
   total_cents: number;
   items: OrderLine[];
@@ -25,7 +26,7 @@ export function createOrderTotals(deps: { pool: DbPool }): OrderTotals {
   return {
     async find(orderId) {
       const [rows] = await deps.pool.query<RowDataPacket[]>(
-        'SELECT id, venue_id, status, total_cents FROM orders WHERE id = ?',
+        'SELECT id, venue_id, number, status, total_cents FROM orders WHERE id = ?',
         [orderId],
       );
       const row = rows[0];
@@ -43,6 +44,7 @@ export function createOrderTotals(deps: { pool: DbPool }): OrderTotals {
       return {
         order_id: row.id as string,
         venue_id: row.venue_id as string,
+        number: row.number as string,
         status: row.status as string,
         total_cents: Number(row.total_cents),
         items,

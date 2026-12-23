@@ -118,6 +118,15 @@ async function readTicket(db: PoolConnection, orderId: string): Promise<Ticket> 
   };
 }
 
+/** The product of each variant, so the kitchen can route the line to its station. */
+async function readProductIds(db: PoolConnection, lines: TicketLine[]): Promise<Map<string, string>> {
+  const [rows] = await db.query<RowDataPacket[]>(
+    'SELECT variant_id, product_id FROM catalog_variants WHERE variant_id IN (?)',
+    [lines.map((line) => line.variant_id)],
+  );
+  return new Map(rows.map((row) => [String(row['variant_id']), String(row['product_id'])]));
+}
+
 /** Locks the ticket row and answers its channel; only an open ticket of the staff member's venue can change. */
 async function lockOpenTicket(tx: PoolConnection, orderId: string, venueId: string): Promise<string> {
   const [rows] = await tx.query<RowDataPacket[]>(
@@ -299,6 +308,7 @@ export function createTicketsService(deps: TicketsDeps): TicketsService {
         await recordEvent(tx, orderId, 'items_sent', staff, names, at);
         const outbox = createOutbox({ producer: 'ordering', venueId: staff.venueId });
         const ticket = await readTicket(tx, orderId);
+        const productOf = await readProductIds(tx, ticket.lines);
         await outbox.enqueue(tx, 'order.items_sent', {
           order_id: orderId,
           item_ids: itemIds,
@@ -309,11 +319,12 @@ export function createTicketsService(deps: TicketsDeps): TicketsService {
             table_label: tableLabel,
             items: ticket.lines
               .filter(({ id }) => itemIds.includes(id))
-              .map(({ id, name, qty, note, modifiers }) => ({
+              .map(({ id, variant_id: variantId, name, qty, note, modifiers }) => ({
                 id,
                 name,
                 qty,
                 note,
+                ...(productOf.has(variantId) && { product_id: productOf.get(variantId) }),
                 ...(modifiers.length > 0 && { modifiers: modifiers.map((modifier) => modifier.name) }),
               })),
           },
