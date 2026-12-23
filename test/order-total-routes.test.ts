@@ -4,6 +4,7 @@ import { expectMatchesOpenApi, startTestJwks, type TestJwks } from '@barpraza/te
 import request from 'supertest';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { buildApp } from '../src/app.js';
+import { OrderError } from '../src/domain/order-state.js';
 
 const pool = { query: () => Promise.resolve([[{ ok: 1 }], []]) } as unknown as DbPool;
 const broker = { channel: () => Promise.resolve({ close: () => Promise.resolve() }) } as unknown as Broker;
@@ -11,10 +12,13 @@ const ORDER_ID = randomUUID();
 const ANSWER = {
   order_id: ORDER_ID,
   venue_id: randomUUID(),
+  number: '12',
+  status: 'open',
   total_cents: 1850,
   items: [{ id: randomUUID(), name: 'Pulpo', qty: 1, price_cents: 1850 }],
 };
 const totals = { find: vi.fn() };
+const cancel = vi.fn();
 
 let jwks: TestJwks;
 let app: ReturnType<typeof buildApp>;
@@ -31,7 +35,7 @@ beforeAll(async () => {
     slots: { free: vi.fn() },
     consoleBoard: { board: vi.fn() } as never,
     checkout: { quote: vi.fn(), place: vi.fn() },
-    moves: { byToken: vi.fn(), forStaff: vi.fn(), forCustomer: vi.fn(), move: vi.fn(), cancel: vi.fn() },
+    moves: { byToken: vi.fn(), forStaff: vi.fn(), forCustomer: vi.fn(), move: vi.fn(), cancel },
     tracking: { currentStatus: vi.fn(), changesAfter: vi.fn(), timeline: vi.fn(), myOrders: vi.fn(), repeat: vi.fn() },
     tickets: {} as never,
     history: { page: vi.fn() },
@@ -50,6 +54,7 @@ afterAll(async () => {
   await jwks.close();
 });
 beforeEach(() => {
+  cancel.mockReset();
   totals.find.mockReset();
   totals.find.mockResolvedValue(ANSWER);
 });
@@ -89,5 +94,67 @@ describe('GET /internal/orders/:id/total', () => {
     expect([401, 403]).toContain(cookie.status);
     expect((await request(app).get(`/internal/orders/${ORDER_ID}/total`)).status).toBe(401);
     expect(totals.find).not.toHaveBeenCalled();
+  });
+});
+
+describe('POST /internal/orders/:id/cancel', () => {
+  const VENUE = randomUUID();
+  const BODY = { venue_id: VENUE, staff_id: 'staff-1', staff_name: 'Ux�a Rei', reason: 'No hay pulpo' };
+
+  async function cancelAs(scope: string, body: object = BODY) {
+    const token = await jwks.signServiceToken({ sub: 'ops', scope });
+    return request(app).post(`/internal/orders/${ORDER_ID}/cancel`).set('Authorization', `Bearer ${token}`).send(body);
+  }
+
+  it('cancels in the name of the person who approved', async () => {
+    const res = await cancelAs('orders.cancel');
+    expect(res.status).toBe(204);
+    expectMatchesOpenApi(res, 'ordering', 'postInternalOrdersByIdCancel');
+    expect(cancel).toHaveBeenCalledWith(
+      ORDER_ID,
+      'No hay pulpo',
+      { userId: 'staff-1', venueId: VENUE, role: '', permissions: [] },
+      { staffName: 'Ux�a Rei', deviceName: null },
+    );
+  });
+
+  it('answers 204 when the order is already cancelled', async () => {
+    cancel.mockRejectedValue(new OrderError(409, 'invalid_transition', 'No', { from: 'cancelled', to: 'cancelled' }));
+    expect((await cancelAs('orders.cancel')).status).toBe(204);
+  });
+
+  it.each([
+    [404, 'not_found', {}],
+    [409, 'invalid_transition', { from: 'collected', to: 'cancelled' }],
+  ])('passes on the refusal %i %s', async (status, code, details) => {
+    cancel.mockRejectedValue(new OrderError(status, code, 'No', details));
+    const res = await cancelAs('orders.cancel');
+    expect(res.status).toBe(status);
+    expect(res.body.error.code).toBe(code);
+    expectMatchesOpenApi(res, 'ordering', 'postInternalOrdersByIdCancel');
+  });
+
+  it('answers 500 when something else fails', async () => {
+    cancel.mockRejectedValue(new Error('down'));
+    expect((await cancelAs('orders.cancel')).status).toBe(500);
+  });
+
+  it.each([
+    ['no reason', { ...BODY, reason: ' ' }],
+    ['no name', { ...BODY, staff_name: '' }],
+    ['a venue that is not an id', { ...BODY, venue_id: 'x' }],
+    ['an unknown field', { ...BODY, role: 'owner' }],
+  ])('refuses %s with 400', async (_name, body) => {
+    expect((await cancelAs('orders.cancel', body)).status).toBe(400);
+    expect(cancel).not.toHaveBeenCalled();
+  });
+
+  it('refuses another scope, a staff cookie and no token', async () => {
+    expect((await cancelAs('orders.total')).status).toBe(403);
+    const staff = await jwks.signStaffToken({ role: 'owner', perms: ['orders.cancel'] });
+    const url = `/internal/orders/${ORDER_ID}/cancel`;
+    expect((await request(app).post(url).set('Cookie', `bp_staff=${staff}`).send(BODY)).status).toBe(401);
+    expect((await request(app).post(url).send(BODY)).status).toBe(401);
+    expect(cancel).not.toHaveBeenCalled();
   });
 });

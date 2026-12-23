@@ -28,7 +28,7 @@ import { createTicketsService } from '../src/application/tickets.service.js';
 import { createTrackingService } from '../src/application/tracking.service.js';
 import { saveDish, saveMenu } from '../src/infrastructure/catalog-variants.repository.js';
 import { saveRules } from '../src/infrastructure/venue-rules.repository.js';
-import { PULPO, PULPO_ENTERA, PULPO_MEDIA, TORTILLA_PINCHO, dish, tortilla } from './catalog-fixtures.js';
+import { PULPO, PULPO_ENTERA, PULPO_MEDIA, TORTILLA, TORTILLA_PINCHO, dish, tortilla } from './catalog-fixtures.js';
 import { insertOrder } from './order-fixtures.js';
 import { venueRules } from './venue-fixtures.js';
 
@@ -599,8 +599,14 @@ describe('POST /api/v1/orders/:id/send-to-kitchen', () => {
             channel: 'bar',
             table_label: null,
             items: [
-              { id: lineAt(ticket, 0).id, name: 'Pulpo á feira · Media', qty: 2, note: 'sin pimentón' },
-              { id: lineAt(ticket, 1).id, name: 'Tortilla de patatas', qty: 1, note: null },
+              {
+                id: lineAt(ticket, 0).id,
+                product_id: PULPO,
+                name: 'Pulpo á feira · Media',
+                qty: 2,
+                note: 'sin pimentón',
+              },
+              { id: lineAt(ticket, 1).id, product_id: TORTILLA, name: 'Tortilla de patatas', qty: 1, note: null },
             ],
           },
         },
@@ -628,7 +634,7 @@ describe('POST /api/v1/orders/:id/send-to-kitchen', () => {
             number: ticket.number,
             channel: 'bar',
             table_label: null,
-            items: [{ id: newLine.id, name: 'Pulpo á feira · Ración', qty: 1, note: null }],
+            items: [{ id: newLine.id, product_id: PULPO, name: 'Pulpo á feira · Ración', qty: 1, note: null }],
           },
         },
       },
@@ -645,6 +651,15 @@ describe('POST /api/v1/orders/:id/send-to-kitchen', () => {
     const [rows] = await db.pool.query<RowDataPacket[]>('SELECT payload FROM outbox');
     return rows[0]?.['payload'] as { data: { ticket: unknown } };
   };
+
+  it('sends a line without its product when the dish left the menu', async () => {
+    const server = app();
+    const ticket = await ticketWithLines(server);
+    await db.pool.query('DELETE FROM catalog_variants');
+    expect((await send(server, ticket.id)).status).toBe(200);
+    const [event] = (await outbox()) as { data: { ticket: { items: object[] } } }[];
+    expect(event?.data.ticket.items[0]).not.toHaveProperty('product_id');
+  });
 
   it('puts the label of the table on the ticket', async () => {
     readTableLabel.mockResolvedValue('4');

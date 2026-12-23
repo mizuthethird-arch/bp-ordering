@@ -13,6 +13,7 @@ import type { CustomerData } from './application/customer-data.service.js';
 import type { OrderHistory } from './application/order-history.service.js';
 import type { OrderTotals } from './application/order-total.service.js';
 import { registerOrderHistoryRoutes } from './http/order-history.js';
+import { registerInternalCancelRoute } from './http/internal-cancel.js';
 import { registerOrderTotalRoutes } from './http/order-total.js';
 import { registerConsoleRoutes } from './http/console.js';
 import { registerDisplayRoutes } from './http/display.js';
@@ -64,6 +65,7 @@ export function buildApp(deps: AppDeps): Express {
       registerPickupSlotRoutes(app, deps.slots);
       registerOrderHistoryRoutes(app, deps.history, deps.customerData, deps.auth);
       registerOrderTotalRoutes(app, deps.totals, deps.auth);
+      registerInternalCancelRoute(app, deps.moves, deps.auth);
     },
   });
 }
