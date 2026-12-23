@@ -4,8 +4,10 @@ import type { RowDataPacket } from 'mysql2';
 import request from 'supertest';
 import { vi } from 'vitest';
 import { buildApp } from '../src/app.js';
+import { createChannelOrdersService } from '../src/application/channel-orders.service.js';
 import { createCheckoutService } from '../src/application/checkout.service.js';
 import { createConsoleBoardService } from '../src/application/console-board.service.js';
+import { createOrderExport } from '../src/application/order-export.service.js';
 import { createOrderMovesService } from '../src/application/order-moves.service.js';
 import { createSlotsService } from '../src/application/slots.service.js';
 import { createTicketsService } from '../src/application/tickets.service.js';
@@ -60,6 +62,8 @@ export async function startModifiersApp() {
     history: { page: vi.fn() },
     customerData: { ordersOf: vi.fn(), erase: vi.fn() },
     totals: { find: vi.fn() },
+    channelOrders: createChannelOrdersService({ pool, venueId, saga: { start: startSaga }, slots, readMenu, now }),
+    orderExport: createOrderExport({ pool, venueId }),
     stream: { pollMs: 100, heartbeatMs: 25_000, maxPerIp: 5 },
     placeLimit: (_req, _res, next) => next(),
     resolveQr: () => Promise.resolve({ table_id: '44444444-4444-4444-8444-444444444444', table_label: '4' }),
@@ -89,6 +93,13 @@ export async function startModifiersApp() {
         .set('Cookie', cookies)
         .set('Idempotency-Key', `key-${String(keys)}`)
         .send(body);
+    },
+    /** Calls a route for other services with a token of one scope. */
+    async asService(scope: string, method: 'get' | 'post', path: string, body?: object, key?: string) {
+      const token = await jwks.signServiceToken({ sub: 'channels', scope });
+      const call = request(app)[method](path).set('Authorization', `Bearer ${token}`);
+      if (key !== undefined) call.set('Idempotency-Key', key);
+      return body === undefined ? call : call.send(body);
     },
     remove: (path: string, body: object) => request(app).delete(`/api/v1${path}`).set('Cookie', cookies).send(body),
     async count(table: string): Promise<number> {

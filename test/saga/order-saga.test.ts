@@ -139,10 +139,10 @@ describe('order saga', () => {
     expect(await cancelledPayload()).toEqual({ order_id: id, reason: 'stock_refused', cancelled_by: null });
   });
 
-  it('stock refused for a table order: cancels it and frees no pickup place of the same instant', async () => {
+  it.each(['table', 'glovo'])('stock refused for a %s order: cancels it and frees no pickup place', async (channel) => {
     stockAnswer = 'waiting';
     const id = await placedOrder();
-    await db.pool.query("UPDATE orders SET channel = 'table' WHERE id = ?", [id]);
+    await db.pool.query('UPDATE orders SET channel = ? WHERE id = ?', [channel, id]);
     await start(id);
     await reply(id, false);
     expect(await order(id)).toMatchObject({ status: 'cancelled', cancel_reason: 'stock_refused' });

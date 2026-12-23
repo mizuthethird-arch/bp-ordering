@@ -1,5 +1,6 @@
 import { createOutbox, withTransaction, type DbPool } from '@barpraza/service-kit';
 import type { PoolConnection, RowDataPacket } from 'mysql2/promise';
+import { usesSlot } from '../domain/order-channel.js';
 import type { PaymentPort } from '../ports/payment.js';
 import type { StockLine, StockPort } from '../ports/stock.js';
 
@@ -79,7 +80,7 @@ export function createOrderSaga(deps: OrderSagaDeps): OrderSaga {
     const from = String(order['status']);
     if (from === 'cancelled') return;
     const at = now();
-    if (order['channel'] !== 'table') {
+    if (usesSlot(String(order['channel']))) {
       await tx.query(
         'UPDATE pickup_slots SET reserved = reserved - 1 WHERE venue_id = ? AND starts_at = ? AND reserved > 0',
         [venueId, order['pickup_at']],

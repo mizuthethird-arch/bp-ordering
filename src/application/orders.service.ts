@@ -1,9 +1,10 @@
 import type { RowDataPacket } from 'mysql2';
 import type { DbPool } from '@barpraza/service-kit';
 import { businessDate, shiftDate } from '../domain/business-clock.js';
+import { DELIVERY_CHANNELS } from '../domain/order-channel.js';
 import { encodeCursor, type Cursor } from '../domain/cursor.js';
 
-export const CHANNELS = ['app', 'bar', 'table', 'phone', 'qr', 'whatsapp', 'aggregator'] as const;
+export const CHANNELS = ['app', 'bar', 'table', 'phone', 'qr', 'whatsapp', 'aggregator', ...DELIVERY_CHANNELS] as const;
 export const STATUSES = ['new', 'preparing', 'ready', 'collected', 'open', 'paid', 'cancelled'] as const;
 export const PERIODS = ['today', 'yesterday', 'last_7_days'] as const;
 

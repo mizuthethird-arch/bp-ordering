@@ -63,6 +63,7 @@ describe('payment adapter', () => {
   it('takes nothing for pay-at-pickup orders and writes no command', async () => {
     await withTransaction(db.pool, async (tx) => {
       expect(await payments.take(tx, 'ord-1', 'at_pickup', 2200)).toBe('paid');
+      expect(await payments.take(tx, 'ord-1', 'external', 2200)).toBe('paid');
     });
     expect(await outbox()).toEqual([]);
   });
