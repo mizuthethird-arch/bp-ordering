@@ -1,6 +1,7 @@
 import type { DbPool } from '@barpraza/service-kit';
 import type { PoolConnection, RowDataPacket } from 'mysql2/promise';
 import type { ModifierGroup } from '../domain/line-modifiers.js';
+import type { PriceOffer } from '../domain/price-offers.js';
 import type { SaleHours } from '../domain/sale-hours.js';
 import type { CatalogDish } from './catalog-client.js';
 
@@ -12,6 +13,8 @@ export interface CatalogVariant {
   modifier_groups: ModifierGroup[];
   /** When a combo is sold; null for a dish. */
   sale_hours: SaleHours | null;
+  /** The lower prices by time of the variant. */
+  offers: PriceOffer[];
 }
 
 export const DEFAULT_VAT_RATE_BP = 1000;
@@ -39,11 +42,12 @@ export async function saveDish(db: Db, productId: string, dish: CatalogDish | nu
     dish.sale_hours === undefined ? null : JSON.stringify(dish.sale_hours),
     dish.sale_hours === undefined ? 0 : 1,
     variant.vat_rate_bp ?? DEFAULT_VAT_RATE_BP,
+    JSON.stringify(variant.offers ?? []),
   ]);
   await db.query(
     `INSERT INTO catalog_variants
        (variant_id, product_id, name, price_cents, is_available, read_at, modifier_groups, sale_hours, is_bundle,
-        vat_rate_bp)
+        vat_rate_bp, offers)
      VALUES ?`,
     [rows],
   );
@@ -70,7 +74,7 @@ export async function hasVariants(db: Db): Promise<boolean> {
 export async function findVariants(db: Db, variantIds: string[]): Promise<CatalogVariant[]> {
   if (variantIds.length === 0) return [];
   const [rows] = await db.query<RowDataPacket[]>(
-    `SELECT variant_id, name, price_cents, is_available, modifier_groups, sale_hours FROM catalog_variants
+    `SELECT variant_id, name, price_cents, is_available, modifier_groups, sale_hours, offers FROM catalog_variants
       WHERE variant_id IN (?) ORDER BY price_cents, variant_id`,
     [variantIds],
   );
@@ -81,5 +85,6 @@ export async function findVariants(db: Db, variantIds: string[]): Promise<Catalo
     is_available: row['is_available'] === 1,
     modifier_groups: (row['modifier_groups'] ?? []) as ModifierGroup[],
     sale_hours: row['sale_hours'] as SaleHours | null,
+    offers: (row['offers'] ?? []) as PriceOffer[],
   }));
 }

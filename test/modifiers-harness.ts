@@ -55,7 +55,7 @@ export async function startModifiersApp() {
     consoleBoard: createConsoleBoardService({ pool, now }),
     checkout: createCheckoutService({ pool, venueId, saga: { start: startSaga }, slots, readMenu, now }),
     moves: createOrderMovesService({ pool, now }),
-    tracking: createTrackingService({ pool }),
+    tracking: createTrackingService({ pool, now }),
     tickets: createTicketsService({ pool, readMenu, readTableLabel: () => Promise.resolve(null), now }),
     history: { page: vi.fn() },
     customerData: { ordersOf: vi.fn(), erase: vi.fn() },

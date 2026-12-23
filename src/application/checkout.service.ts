@@ -128,8 +128,9 @@ export function createCheckoutService(deps: CheckoutDeps): CheckoutService {
     return { discount_cents: result.discount_cents, promotion_id: result.promotion_id, warnings: [] };
   }
 
-  async function price(input: QuoteInput, customerId: string | null) {
-    const lines = await priceLines(input.items);
+  async function price(input: QuoteInput, customerId: string | null, at: Date) {
+    const channel = input.pickup === 'table' ? 'table' : 'app';
+    const lines = await priceLines(input.items, { channel, at });
     const items = lines.map((priced) => priced.line);
     const subtotal = items.reduce((sum, item) => sum + item.line_cents, 0);
     const promo = await applyPromo(input.promo_code, subtotal, customerId);
@@ -173,12 +174,12 @@ export function createCheckoutService(deps: CheckoutDeps): CheckoutService {
 
   return {
     async quote(input, customerId = null) {
-      return (await price(input, customerId)).quote;
+      return (await price(input, customerId, now())).quote;
     },
 
     async place(tx, input, customerId = null) {
-      const { quote: priced, promotion_id: promotionId, stock } = await price(input, customerId);
       const placedAt = now();
+      const { quote: priced, promotion_id: promotionId, stock } = await price(input, customerId, placedAt);
       const date = businessDate(placedAt);
       const pickup = new Date(priced.pickup_at);
       const channel = input.table === undefined ? 'app' : 'table';

@@ -118,15 +118,16 @@ async function readTicket(db: PoolConnection, orderId: string): Promise<Ticket> 
   };
 }
 
-/** Locks the ticket row; only an open ticket of the staff member's venue can change. */
-async function lockOpenTicket(tx: PoolConnection, orderId: string, venueId: string): Promise<void> {
-  const [rows] = await tx.query<RowDataPacket[]>('SELECT status FROM orders WHERE id = ? AND venue_id = ? FOR UPDATE', [
-    orderId,
-    venueId,
-  ]);
+/** Locks the ticket row and answers its channel; only an open ticket of the staff member's venue can change. */
+async function lockOpenTicket(tx: PoolConnection, orderId: string, venueId: string): Promise<string> {
+  const [rows] = await tx.query<RowDataPacket[]>(
+    'SELECT status, channel FROM orders WHERE id = ? AND venue_id = ? FOR UPDATE',
+    [orderId, venueId],
+  );
   const order = rows[0];
   if (order === undefined) throw notFound();
   if (order['status'] !== 'open') throw new OrderError(409, 'ticket_closed', 'The ticket is not open');
+  return String(order['channel']);
 }
 
 /** Reads one line of the ticket that is not voided, under a row lock. */
@@ -227,9 +228,9 @@ export function createTicketsService(deps: TicketsDeps): TicketsService {
     },
 
     async addItems(tx, orderId, items, staff) {
-      await lockOpenTicket(tx, orderId, staff.venueId);
-      const priced = await priceLines(items);
+      const channel = await lockOpenTicket(tx, orderId, staff.venueId);
       const at = now();
+      const priced = await priceLines(items, { channel, at });
       refuseOutOfHours(priced, at);
       const lines = priced.map((item) => ({ ...item.line, id: randomUUID() }));
       for (const line of lines) {

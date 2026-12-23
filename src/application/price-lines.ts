@@ -1,6 +1,7 @@
 import type { DbPool } from '@barpraza/service-kit';
 import { chooseModifiers, type LineModifier } from '../domain/line-modifiers.js';
 import { OrderError } from '../domain/order-state.js';
+import { priceAt } from '../domain/price-offers.js';
 import { isOnSale, type SaleHours } from '../domain/sale-hours.js';
 import type { CatalogDish } from '../infrastructure/catalog-client.js';
 import {
@@ -16,6 +17,12 @@ export interface CartLine {
   qty: number;
   note?: string | undefined;
   modifiers?: string[] | undefined;
+}
+
+/** Where and when something is ordered: an offer can lower its price. */
+export interface Sale {
+  channel: string;
+  at: Date;
 }
 
 export interface QuoteLine {
@@ -36,9 +43,10 @@ export interface PricedLine {
 }
 
 /** Prices one line with ordering's copy of the carta. Nothing the client sends sets a price. */
-export function priceLine(variant: CatalogVariant, item: CartLine): PricedLine {
+export function priceLine(variant: CatalogVariant, item: CartLine, sale: Sale): PricedLine {
   const modifiers = chooseModifiers(variant.modifier_groups, item.modifiers ?? []);
-  const unitPrice = modifiers.reduce((sum, modifier) => sum + modifier.price_delta_cents, variant.price_cents);
+  const basePrice = priceAt(variant.price_cents, variant.offers, sale.channel, sale.at);
+  const unitPrice = modifiers.reduce((sum, modifier) => sum + modifier.price_delta_cents, basePrice);
   const chosenDishes = variant.modifier_groups
     .flatMap((group) => group.modifiers)
     .filter((option) => modifiers.some((modifier) => modifier.id === option.id))
@@ -61,7 +69,7 @@ export function priceLine(variant: CatalogVariant, item: CartLine): PricedLine {
 /** Prices the lines of a cart or a ticket. The first use copies the whole carta. */
 export function createLinePricer(deps: { pool: DbPool; readMenu: () => Promise<CatalogDish[]> }) {
   const { pool, readMenu } = deps;
-  return async (items: CartLine[]): Promise<PricedLine[]> => {
+  return async (items: CartLine[], sale: Sale): Promise<PricedLine[]> => {
     if (!(await hasVariants(pool))) await saveMenu(pool, await readMenu());
     const variants = await findVariants(
       pool,
@@ -74,7 +82,7 @@ export function createLinePricer(deps: { pool: DbPool; readMenu: () => Promise<C
           variant_id: item.variant_id,
         });
       }
-      return priceLine(variant, item);
+      return priceLine(variant, item, sale);
     });
   };
 }
