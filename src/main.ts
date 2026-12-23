@@ -15,7 +15,9 @@ import { createCustomerData } from './application/customer-data.service.js';
 import { createOrderHistory } from './application/order-history.service.js';
 import { createOrderTotals } from './application/order-total.service.js';
 import { buildApp } from './app.js';
+import { createChannelOrdersService } from './application/channel-orders.service.js';
 import { createCheckoutService, hashToken } from './application/checkout.service.js';
+import { createOrderExport } from './application/order-export.service.js';
 import { createOrderPayments } from './application/order-payments.service.js';
 import { createOrderSaga } from './application/order-saga.js';
 import { createOrderMovesService } from './application/order-moves.service.js';
@@ -105,6 +107,14 @@ const app = buildApp({
   history: createOrderHistory({ pool }),
   customerData,
   totals: createOrderTotals({ pool }),
+  channelOrders: createChannelOrdersService({
+    pool,
+    venueId: config.VENUE_ID,
+    saga,
+    slots,
+    readMenu: catalog.readMenu,
+  }),
+  orderExport: createOrderExport({ pool, venueId: config.VENUE_ID }),
   stream: { pollMs: config.STREAM_POLL_MS, heartbeatMs: 25_000, maxPerIp: config.STREAMS_PER_IP },
   placeLimit,
   resolveQr: createBookingClient({ bookingUrl: config.BOOKING_URL, getServiceToken: auth.getServiceToken }),

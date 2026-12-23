@@ -1,5 +1,6 @@
 import { createOutbox, withTransaction, type DbPool, type StaffIdentity } from '@barpraza/service-kit';
 import type { PoolConnection, RowDataPacket } from 'mysql2/promise';
+import { usesSlot } from '../domain/order-channel.js';
 import { canMove, OrderError } from '../domain/order-state.js';
 import type { StockPort } from '../ports/stock.js';
 import { readLineModifiers } from '../infrastructure/order-item-modifiers.repository.js';
@@ -131,7 +132,7 @@ export function createOrderMovesService(deps: {
       );
       const outbox = createOutbox({ producer: 'ordering', venueId: staff.venueId });
       if (to === 'cancelled') {
-        if (order['pickup_at'] !== null && order['channel'] !== 'table') {
+        if (order['pickup_at'] !== null && usesSlot(String(order['channel']))) {
           await tx.query(
             'UPDATE pickup_slots SET reserved = reserved - 1 WHERE venue_id = ? AND starts_at = ? AND reserved > 0',
             [staff.venueId, order['pickup_at']],

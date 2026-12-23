@@ -11,7 +11,10 @@ import type { SlotsService } from './application/slots.service.js';
 import type { TrackingService } from './application/tracking.service.js';
 import type { CustomerData } from './application/customer-data.service.js';
 import type { OrderHistory } from './application/order-history.service.js';
+import type { ChannelOrdersService } from './application/channel-orders.service.js';
+import type { OrderExport } from './application/order-export.service.js';
 import type { OrderTotals } from './application/order-total.service.js';
+import { registerChannelOrderRoutes } from './http/channel-orders.js';
 import { registerOrderHistoryRoutes } from './http/order-history.js';
 import { registerInternalCancelRoute } from './http/internal-cancel.js';
 import { registerOrderTotalRoutes } from './http/order-total.js';
@@ -40,6 +43,8 @@ export interface AppDeps extends Pick<QrOrderDeps, 'resolveQr' | 'qrLimit'> {
   history: OrderHistory;
   customerData: CustomerData;
   totals: OrderTotals;
+  channelOrders: ChannelOrdersService;
+  orderExport: OrderExport;
   stream: StreamOptions;
   placeLimit: RequestHandler;
   auth: Pick<ReturnType<typeof createAuth>, 'requireStaff' | 'requireCustomer' | 'requireService'>;
@@ -65,6 +70,7 @@ export function buildApp(deps: AppDeps): Express {
       registerPickupSlotRoutes(app, deps.slots);
       registerOrderHistoryRoutes(app, deps.history, deps.customerData, deps.auth);
       registerOrderTotalRoutes(app, deps.totals, deps.auth);
+      registerChannelOrderRoutes(app, deps);
       registerInternalCancelRoute(app, deps.moves, deps.auth);
     },
   });
