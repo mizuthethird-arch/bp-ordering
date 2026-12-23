@@ -3,6 +3,7 @@ import type { PoolConnection, RowDataPacket } from 'mysql2/promise';
 import { canMove, OrderError } from '../domain/order-state.js';
 import type { StockPort } from '../ports/stock.js';
 import { readLineModifiers } from '../infrastructure/order-item-modifiers.repository.js';
+import { readVatTotals } from '../infrastructure/order-vat.repository.js';
 import { hashToken } from './checkout.service.js';
 import type { QuoteLine } from './price-lines.js';
 
@@ -144,6 +145,7 @@ export function createOrderMovesService(deps: {
           order_id: orderId,
           customer_id: order['customer_id'] as string | null,
           total_cents: Number(order['total_cents']),
+          vat_lines: await readVatTotals(tx, orderId, Number(order['total_cents'])),
         });
       }
       await outbox.enqueue(tx, 'order.status_changed', { order_id: orderId, from, to, actor_kind: 'staff' });
