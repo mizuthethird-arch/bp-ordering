@@ -56,14 +56,14 @@ async function order(status: string, dates: Record<string, string> = {}): Promis
 
 async function personal(id: string): Promise<unknown[]> {
   const [rows] = await db.pool.query<RowDataPacket[]>(
-    'SELECT customer_name, notes, note FROM orders JOIN order_items ON order_id = orders.id WHERE orders.id = ?',
+    'SELECT customer_name, customer_email, notes, note FROM orders JOIN order_items ON order_id = orders.id WHERE orders.id = ?',
     [id],
   );
   return Object.values(rows[0] ?? {});
 }
 
-const CLEARED = [null, null, null];
-const KEPT = ['Ana Pérez', 'soy Ana', 'para Ana'];
+const CLEARED = [null, null, null, null];
+const KEPT = ['Ana Pérez', 'ana@example.com', 'soy Ana', 'para Ana'];
 
 describe('forgetOldOrders', () => {
   it.each([
@@ -91,7 +91,7 @@ describe('forgetOldOrders', () => {
     expect(await personal(id)).toEqual(KEPT);
   });
 
-  it('keeps everything the accounts need, the email and the date of the last change', async () => {
+  it('keeps everything the accounts need and the date of the last change', async () => {
     const id = await order('collected', { collected_at: JUST_OVER, updated_at: JUST_OVER });
     const read = async () => {
       const [orders] = await db.pool.query<RowDataPacket[]>('SELECT * FROM orders WHERE id = ?', [id]);
@@ -101,7 +101,7 @@ describe('forgetOldOrders', () => {
     const before = await read();
     await forgetOldOrders(db.pool, NOW);
     expect(await read()).toEqual({
-      order: { ...before.order, customer_name: null, notes: null },
+      order: { ...before.order, customer_name: null, customer_email: null, notes: null },
       line: { ...before.line, note: null },
     });
   });
@@ -114,9 +114,24 @@ describe('forgetOldOrders', () => {
 
   it('clears an order that only has the note of a line', async () => {
     const id = await order('collected', { collected_at: JUST_OVER });
-    await db.pool.query('UPDATE orders SET customer_name = NULL, notes = NULL WHERE id = ?', [id]);
+    await db.pool.query('UPDATE orders SET customer_name = NULL, customer_email = NULL, notes = NULL WHERE id = ?', [
+      id,
+    ]);
     expect(await forgetOldOrders(db.pool, NOW)).toMatchObject({ orders: 1 });
     expect(await personal(id)).toEqual(CLEARED);
+  });
+
+  it('clears an order that only has an email, once and just after the limit', async () => {
+    const over = await order('collected', { collected_at: JUST_OVER });
+    const atLimit = await order('collected', { collected_at: LIMIT });
+    const open = await order('ready', { updated_at: JUST_OVER });
+    await db.pool.query('UPDATE orders SET customer_name = NULL, notes = NULL');
+    await db.pool.query('UPDATE order_items SET note = NULL');
+    expect(await forgetOldOrders(db.pool, NOW)).toMatchObject({ orders: 1 });
+    expect(await personal(over)).toEqual(CLEARED);
+    expect(await personal(atLimit)).toEqual([null, 'ana@example.com', null, null]);
+    expect(await personal(open)).toEqual([null, 'ana@example.com', null, null]);
+    expect(await forgetOldOrders(db.pool, NOW)).toMatchObject({ orders: 0 });
   });
 
   it('leaves the order whole when it fails half way, and finishes in the next run', async () => {
