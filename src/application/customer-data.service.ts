@@ -22,7 +22,7 @@ export interface ErasureOrder {
 export interface CustomerData {
   /** Every order of one customer account, newest first, without voided lines. */
   ordersOf(userId: string): Promise<CustomerOrder[]>;
-  /** Takes the personal fields off the orders of the customer, keeps amounts and items, and answers erasure.done. */
+  /** Takes the personal fields off the orders of the customer and the stored answers to them, keeps amounts and items, and answers erasure.done. */
   erase(tx: PoolConnection, venueId: string, request: ErasureOrder): Promise<void>;
 }
 
@@ -74,6 +74,9 @@ export function createCustomerData(deps: { pool: DbPool }): CustomerData {
           [ids],
         );
         await tx.query('UPDATE order_items SET note = NULL WHERE order_id IN (?)', [ids]);
+        await tx.query("DELETE FROM idempotency_keys WHERE response->>'$.body.id' IN (?) OR expires_at < NOW(3)", [
+          ids,
+        ]);
       }
       await createOutbox({ producer: 'ordering', venueId }).enqueue(tx, 'erasure.done', {
         request_id: request.request_id,
