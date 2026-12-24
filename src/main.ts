@@ -20,6 +20,7 @@ import { createCheckoutService, hashToken } from './application/checkout.service
 import { createOrderExport } from './application/order-export.service.js';
 import { createOrderPayments } from './application/order-payments.service.js';
 import { createOrderSaga } from './application/order-saga.js';
+import { forgetOldOrders } from './application/retention.js';
 import { createOrderMovesService } from './application/order-moves.service.js';
 import { createConsoleBoardService } from './application/console-board.service.js';
 import { createDisplayService } from './application/display.service.js';
@@ -35,6 +36,7 @@ import { createPaymentRequests } from './infrastructure/payment-adapters.js';
 import { stockFor } from './infrastructure/stock-adapters.js';
 import { createBookingClient } from './infrastructure/booking-client.js';
 import { createCatalogClient } from './infrastructure/catalog-client.js';
+import { startDailyJob } from './infrastructure/daily-job.js';
 import { createTableLabelReader, createVenueClient } from './infrastructure/venue-client.js';
 import { createPromoClient } from './infrastructure/promo-client.js';
 
@@ -152,11 +154,18 @@ const paymentEvents = await consumePayments({
   onError: (error) => logger.error({ err: error }, 'payment event failed'),
 });
 const sweeper = saga.startSweeper(config.SAGA_SWEEP_MS, (error) => logger.error({ err: error }, 'saga sweep failed'));
+const retention = startDailyJob({
+  name: 'retention',
+  isOn: config.RETENTION === 'on',
+  logger,
+  run: () => forgetOldOrders(pool),
+});
 listenForShutdown({
   server,
   pool,
   logger,
   consumers: [
+    retention,
     sweeper,
     paymentEvents,
     sagaReplies,

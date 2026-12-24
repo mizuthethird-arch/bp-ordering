@@ -25,6 +25,7 @@ export function loadOrderingConfig(source: EnvSource = process.env) {
       INVENTORY_RESERVE: z.enum(['on', 'off']).default('off'),
       ONLINE_PAYMENT_TIMEOUT_SECONDS: z.coerce.number().int().min(1).default(900),
       SAGA_SWEEP_MS: z.coerce.number().int().min(100).default(2000),
+      RETENTION: z.enum(['on', 'off']).default('off'),
     },
     source,
   );
