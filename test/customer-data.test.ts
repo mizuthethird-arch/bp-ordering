@@ -121,6 +121,22 @@ describe('erasing a customer', () => {
     expect(lines).toEqual([{ note: null, name: 'Pulpo á feira', qty: 2, price_cents: 625 }]);
   });
 
+  it('deletes the stored answers with the name of the customer and the expired ones, and keeps the others', async () => {
+    const mine = await orderOf(ANA, '#1', '2026-12-01T12:00:00.000Z');
+    const other = await orderOf(LUIS, '#2', '2026-12-01T13:00:00.000Z');
+    const save = (key: string, id: string, hours: number) =>
+      db.pool.query(
+        "INSERT INTO idempotency_keys VALUES (?, 'orders.place', ?, ?, DATE_ADD(NOW(3), INTERVAL ? HOUR))",
+        [key, 'h'.repeat(64), JSON.stringify({ status: 201, body: { id, customer_name: 'Ana Pérez' } }), hours],
+      );
+    await save('mine', mine, 24);
+    await save('other', other, 24);
+    await save('expired', other, -1);
+    await erase(ANA, [mine]);
+    const [kept] = await db.pool.query<RowDataPacket[]>('SELECT `key` FROM idempotency_keys');
+    expect(kept).toEqual([{ key: 'other' }]);
+  });
+
   it('finds the orders by the customer id even when the event does not list them', async () => {
     const id = await orderOf(ANA, '#1', '2026-12-01T12:00:00.000Z');
     await erase(ANA, []);
