@@ -17,6 +17,7 @@ import type { OrderTotals } from './application/order-total.service.js';
 import { registerChannelOrderRoutes } from './http/channel-orders.js';
 import { registerOrderHistoryRoutes } from './http/order-history.js';
 import { registerInternalCancelRoute } from './http/internal-cancel.js';
+import { registerInternalStatusRoute } from './http/internal-status.js';
 import { registerOrderTotalRoutes } from './http/order-total.js';
 import { registerConsoleRoutes } from './http/console.js';
 import { registerDisplayRoutes } from './http/display.js';
@@ -72,6 +73,7 @@ export function buildApp(deps: AppDeps): Express {
       registerOrderTotalRoutes(app, deps.totals, deps.auth);
       registerChannelOrderRoutes(app, deps);
       registerInternalCancelRoute(app, deps.moves, deps.auth);
+      registerInternalStatusRoute(app, deps.moves, deps.auth);
     },
   });
 }

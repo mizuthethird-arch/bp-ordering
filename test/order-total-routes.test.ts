@@ -19,6 +19,7 @@ const ANSWER = {
 };
 const totals = { find: vi.fn() };
 const cancel = vi.fn();
+const move = vi.fn();
 
 let jwks: TestJwks;
 let app: ReturnType<typeof buildApp>;
@@ -35,7 +36,7 @@ beforeAll(async () => {
     slots: { free: vi.fn() },
     consoleBoard: { board: vi.fn() } as never,
     checkout: { quote: vi.fn(), place: vi.fn() },
-    moves: { byToken: vi.fn(), forStaff: vi.fn(), forCustomer: vi.fn(), move: vi.fn(), cancel },
+    moves: { byToken: vi.fn(), forStaff: vi.fn(), forCustomer: vi.fn(), move, cancel },
     tracking: { currentStatus: vi.fn(), changesAfter: vi.fn(), timeline: vi.fn(), myOrders: vi.fn(), repeat: vi.fn() },
     tickets: {} as never,
     history: { page: vi.fn() },
@@ -55,6 +56,7 @@ afterAll(async () => {
 });
 beforeEach(() => {
   cancel.mockReset();
+  move.mockReset();
   totals.find.mockReset();
   totals.find.mockResolvedValue(ANSWER);
 });
@@ -156,5 +158,60 @@ describe('POST /internal/orders/:id/cancel', () => {
     expect((await request(app).post(url).set('Cookie', `bp_staff=${staff}`).send(BODY)).status).toBe(401);
     expect((await request(app).post(url).send(BODY)).status).toBe(401);
     expect(cancel).not.toHaveBeenCalled();
+  });
+});
+
+describe('POST /internal/orders/:id/status', () => {
+  const BODY = { venue_id: randomUUID(), staff_id: 'staff-1', staff_name: 'Ana Rei', to: 'ready' };
+
+  async function moveAs(scope: string, body: object = BODY) {
+    const token = await jwks.signServiceToken({ sub: 'ops', scope });
+    return request(app).post(`/internal/orders/${ORDER_ID}/status`).set('Authorization', `Bearer ${token}`).send(body);
+  }
+
+  it('moves the order in the name of the person who tapped', async () => {
+    const res = await moveAs('orders.status');
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ status: 'ready' });
+    expectMatchesOpenApi(res, 'ordering', 'postInternalOrdersByIdStatus');
+    expect(move).toHaveBeenCalledWith(
+      ORDER_ID,
+      'ready',
+      { userId: 'staff-1', venueId: BODY.venue_id, role: '', permissions: [] },
+      { staffName: 'Ana Rei', deviceName: null },
+    );
+  });
+
+  it('answers the same when the order is already there', async () => {
+    move.mockRejectedValue(new OrderError(409, 'invalid_transition', 'No', { from: 'ready', to: 'ready' }));
+    expect((await moveAs('orders.status')).body).toEqual({ status: 'ready' });
+  });
+
+  it('tells the status the order keeps', async () => {
+    move.mockRejectedValue(new OrderError(409, 'invalid_transition', 'No', { from: 'cancelled', to: 'ready' }));
+    const res = await moveAs('orders.status');
+    expect(res.status).toBe(409);
+    expect(res.body.error).toMatchObject({ code: 'invalid_transition', details: { status: 'cancelled' } });
+    expectMatchesOpenApi(res, 'ordering', 'postInternalOrdersByIdStatus');
+  });
+
+  it('passes on the other refusals and refuses a wrong body', async () => {
+    move.mockRejectedValueOnce(new OrderError(404, 'not_found', 'No'));
+    expect((await moveAs('orders.status')).status).toBe(404);
+    move.mockRejectedValueOnce(new OrderError(409, 'lines_pending', 'No'));
+    expect((await moveAs('orders.status')).body.error.code).toBe('lines_pending');
+    move.mockRejectedValueOnce(new Error('down'));
+    expect((await moveAs('orders.status')).status).toBe(500);
+    const wrong = await moveAs('orders.status', { ...BODY, to: 'cancelled' });
+    expect([wrong.status, wrong.body.error.code]).toEqual([422, 'validation_error']);
+  });
+
+  it('refuses another scope, a staff cookie and no token', async () => {
+    expect((await moveAs('orders.cancel')).status).toBe(403);
+    const staff = await jwks.signStaffToken({ role: 'owner', perms: ['console.status'] });
+    const url = `/internal/orders/${ORDER_ID}/status`;
+    expect((await request(app).post(url).set('Cookie', `bp_staff=${staff}`).send(BODY)).status).toBe(401);
+    expect((await request(app).post(url).send(BODY)).status).toBe(401);
+    expect(move).not.toHaveBeenCalled();
   });
 });
