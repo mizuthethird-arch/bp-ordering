@@ -41,8 +41,14 @@ describe('migrations', () => {
     ['order_item_modifiers', ['order_item_id', 'modifier_id', 'group_name', 'name', 'price_delta_cents', 'sort']],
     ['catalog_variants', ['modifier_groups', 'sale_hours', 'is_bundle', 'vat_rate_bp', 'offers']],
     ['order_items', ['vat_rate_bp']],
+    ['catalog_copy_lock', ['id']],
   ])('gives %s its columns', async (table, expected) => {
     expect(await columns(table)).toEqual(expect.arrayContaining(expected));
+  });
+
+  it('gives catalog_copy_lock exactly one row to lock', async () => {
+    const [rows] = await db.pool.query<RowDataPacket[]>('SELECT id FROM catalog_copy_lock');
+    expect(rows).toEqual([{ id: 1 }]);
   });
 
   it('has no foreign key leaving the ordering database tables', async () => {
