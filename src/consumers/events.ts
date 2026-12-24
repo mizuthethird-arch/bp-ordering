@@ -2,7 +2,7 @@ import { consume, type Broker, type Consumer, type DbPool } from '@barpraza/serv
 import type { CustomerData } from '../application/customer-data.service.js';
 import type { VenueRules } from '../domain/slots.js';
 import type { CatalogDish } from '../infrastructure/catalog-client.js';
-import { saveBundles, saveDish } from '../infrastructure/catalog-variants.repository.js';
+import { lockCatalogCopy, saveBundles, saveDish } from '../infrastructure/catalog-variants.repository.js';
 import { saveRules } from '../infrastructure/venue-rules.repository.js';
 
 export interface EventsConsumerDeps {
@@ -35,6 +35,7 @@ export function consumeEvents(deps: EventsConsumerDeps): Promise<Consumer> {
         return;
       }
       if (event.type === 'product.updated' || event.type === 'menu.availability') {
+        await lockCatalogCopy(tx);
         await saveDish(tx, event.data.product_id, await deps.readDish(event.data.product_id));
         await saveBundles(tx, await deps.readMenu());
         return;
