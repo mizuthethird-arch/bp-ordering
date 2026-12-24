@@ -57,9 +57,17 @@ export async function saveMenu(db: Db, dishes: CatalogDish[]): Promise<void> {
   for (const dish of dishes) await saveDish(db, dish.id, dish);
 }
 
-/** Replaces ordering's copy of every combo with the combos of the menu. */
+/** Lets one message at a time refresh the copy. Take it before reading the catalog, so an older read never overwrites a newer one. */
+export async function lockCatalogCopy(tx: PoolConnection): Promise<void> {
+  await tx.query('SELECT id FROM catalog_copy_lock WHERE id = 1 FOR UPDATE');
+}
+
+/** Replaces ordering's copy of every combo with the combos of the menu. Deletes by product, so it locks no other dish. */
 export async function saveBundles(db: Db, dishes: CatalogDish[]): Promise<void> {
-  await db.query('DELETE FROM catalog_variants WHERE is_bundle = 1');
+  const [bundles] = await db.query<RowDataPacket[]>(
+    'SELECT DISTINCT product_id FROM catalog_variants WHERE is_bundle = 1',
+  );
+  for (const bundle of bundles) await saveDish(db, String(bundle['product_id']), null);
   await saveMenu(
     db,
     dishes.filter((dish) => dish.sale_hours !== undefined),
