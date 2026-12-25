@@ -10,6 +10,7 @@ import {
   listenForShutdown,
   rateLimit,
 } from '@barpraza/service-kit';
+import type { Request } from 'express';
 import { Redis } from 'ioredis';
 import { createCustomerData } from './application/customer-data.service.js';
 import { createOrderHistory } from './application/order-history.service.js';
@@ -26,6 +27,7 @@ import { createConsoleBoardService } from './application/console-board.service.j
 import { createDisplayService } from './application/display.service.js';
 import { createOrdersService } from './application/orders.service.js';
 import { createSlotsService } from './application/slots.service.js';
+import { createTableBillService } from './application/table-bill.service.js';
 import { createTicketsService } from './application/tickets.service.js';
 import { createTrackingService } from './application/tracking.service.js';
 import { loadOrderingConfig } from './config.js';
@@ -72,13 +74,14 @@ const limits = createValkeyStore(valkey);
 const placeLimit = rateLimit(limits, [
   { name: 'orders-place-ip', limit: config.ORDERS_PER_IP_PER_HOUR, windowMs: 3_600_000, key: byIp },
 ]);
+const perToken = (name: string, limit: number) => ({
+  name,
+  limit,
+  windowMs: 3_600_000,
+  key: (req: Request) => hashToken(String(req.params['token'])),
+});
 const qrLimit = rateLimit(limits, [
-  {
-    name: 'qr-orders-token',
-    limit: config.QR_ORDERS_PER_TOKEN_PER_HOUR,
-    windowMs: 3_600_000,
-    key: (req) => hashToken(String(req.params['token'])),
-  },
+  perToken('qr-orders-token', config.QR_ORDERS_PER_TOKEN_PER_HOUR),
   { name: 'qr-orders-ip', limit: config.QR_ORDERS_PER_IP_PER_HOUR, windowMs: 3_600_000, key: byIp },
 ]);
 
@@ -121,6 +124,9 @@ const app = buildApp({
   placeLimit,
   resolveQr: createBookingClient({ bookingUrl: config.BOOKING_URL, getServiceToken: auth.getServiceToken }),
   qrLimit,
+  qrBillLimit: rateLimit(limits, [perToken('qr-bill', config.QR_BILLS_PER_TOKEN_PER_HOUR)]),
+  qrCallLimit: rateLimit(limits, [perToken('qr-call', config.QR_CALLS_PER_TOKEN_PER_HOUR)]),
+  tableBill: createTableBillService({ pool, venueId: config.VENUE_ID }),
   auth,
   staffCookie: config.STAFF_COOKIE,
   customerCookie: config.CUSTOMER_COOKIE,

@@ -53,6 +53,9 @@ const app = () =>
     placeLimit: (_req, _res, next) => next(),
     resolveQr: vi.fn(),
     qrLimit: (_req, _res, next) => next(),
+    qrBillLimit: (_req, _res, next) => next(),
+    qrCallLimit: (_req, _res, next) => next(),
+    tableBill: { read: vi.fn() },
     auth: createAuth({ jwksUrl: `${jwks.url}/jwks`, issuer: jwks.issuer }),
   });
 
@@ -146,11 +149,19 @@ describe('config', () => {
       BOOKING_URL: 'http://booking:3000',
       QR_ORDERS_PER_TOKEN_PER_HOUR: 30,
       QR_ORDERS_PER_IP_PER_HOUR: 120,
+      QR_CALLS_PER_TOKEN_PER_HOUR: 20,
+      QR_BILLS_PER_TOKEN_PER_HOUR: 600,
     });
     expect(loadOrderingConfig({ ...env, GROWTH_URL: 'http://g:1' }).GROWTH_URL).toBe('http://g:1');
     expect(loadOrderingConfig({ ...env, ONLINE_PAYMENT_TIMEOUT_SECONDS: '60' }).ONLINE_PAYMENT_TIMEOUT_SECONDS).toBe(
       60,
     );
+  });
+
+  it.each(['QR_CALLS_PER_TOKEN_PER_HOUR', 'QR_BILLS_PER_TOKEN_PER_HOUR'])('reads %s and refuses less than 1', (key) => {
+    expect(loadOrderingConfig({ ...env, [key]: '5' })).toMatchObject({ [key]: 5 });
+    for (const value of ['0', '1.5', 'many'])
+      expect(() => loadOrderingConfig({ ...env, [key]: value })).toThrow(new RegExp(key));
   });
 
   it('refuses to start without the key address', () => {

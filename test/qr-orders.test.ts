@@ -106,6 +106,9 @@ const app = () =>
       { name: 'qr-order-token', limit: limits.token, windowMs: 60_000, key: (req) => String(req.params['token']) },
       { name: 'qr-order-ip', limit: limits.ip, windowMs: 60_000, key: byIp },
     ]),
+    qrBillLimit: (_req, _res, next) => next(),
+    qrCallLimit: (_req, _res, next) => next(),
+    tableBill: { read: vi.fn() },
     auth: createAuth({ jwksUrl: `${jwks.url}/jwks`, issuer: jwks.issuer }),
   });
 

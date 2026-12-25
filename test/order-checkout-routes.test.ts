@@ -95,6 +95,9 @@ const app = (promo?: PromoClient) => {
     placeLimit: rateLimit(createMemoryStore(), [{ name: 'orders-place-ip', limit, windowMs: 60_000, key: byIp }]),
     resolveQr: vi.fn(),
     qrLimit: (_req, _res, next) => next(),
+    qrBillLimit: (_req, _res, next) => next(),
+    qrCallLimit: (_req, _res, next) => next(),
+    tableBill: { read: vi.fn() },
     auth: createAuth({ jwksUrl: `${jwks.url}/jwks`, issuer: jwks.issuer }),
   });
 };
