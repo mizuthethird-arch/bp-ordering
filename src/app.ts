@@ -28,7 +28,10 @@ import { registerQrOrderRoutes, type QrOrderDeps } from './http/qr-orders.js';
 import { registerTicketRoutes } from './http/tickets.js';
 import { registerTrackingRoutes, type StreamOptions } from './http/tracking.js';
 
-export interface AppDeps extends Pick<QrOrderDeps, 'resolveQr' | 'qrLimit'> {
+export interface AppDeps extends Pick<
+  QrOrderDeps,
+  'resolveQr' | 'qrLimit' | 'qrBillLimit' | 'qrCallLimit' | 'tableBill'
+> {
   serviceName: string;
   pool: DbPool;
   logger: Logger;

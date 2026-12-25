@@ -67,6 +67,9 @@ beforeAll(async () => {
     placeLimit: (_req, _res, next) => next(),
     resolveQr: vi.fn(),
     qrLimit: (_req, _res, next) => next(),
+    qrBillLimit: (_req, _res, next) => next(),
+    qrCallLimit: (_req, _res, next) => next(),
+    tableBill: { read: vi.fn() },
     auth: createAuth({ jwksUrl: `${jwks.url}/jwks`, issuer: jwks.issuer }),
   });
 });

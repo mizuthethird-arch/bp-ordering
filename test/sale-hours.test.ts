@@ -44,6 +44,48 @@ describe('isOnSale', () => {
     expect(isOnSale(only(6), saturdayAtHalfPastMidnight)).toBe(true);
   });
 
+  describe('between two dates', () => {
+    const always = { days: [1, 2, 3, 4, 5, 6, 7], starts_at: '00:00', ends_at: '23:59' };
+    const christmas = { ...always, starts_on: '2026-12-24', ends_on: '2026-12-31' };
+
+    it.each([
+      ['the last minute of the day before', '2026-12-23T23:59:00+01:00', false],
+      ['midnight of the first day, still the day before in UTC', '2026-12-24T00:00:00+01:00', true],
+      ['a day in the middle', '2026-12-27T12:00:00+01:00', true],
+      ['the last minute of the last day', '2026-12-31T23:59:59+01:00', true],
+      ['midnight after the last day, although the bar is still open', '2027-01-01T00:00:00+01:00', false],
+    ])('counts both ends in Madrid: %s', (_name, at, expected) => {
+      expect(isOnSale(christmas, new Date(at))).toBe(expected);
+    });
+
+    it.each([
+      ['at midnight in summer', '2026-07-01T00:00:00+02:00', true],
+      ['the minute before', '2026-06-30T23:59:00+02:00', false],
+    ])('reads the date of Madrid in summer: %s', (_name, at, expected) => {
+      expect(isOnSale({ ...always, starts_on: '2026-07-01', ends_on: '2026-07-01' }, new Date(at))).toBe(expected);
+    });
+
+    it.each([
+      ['only a first day, before it', { starts_on: '2026-12-24', ends_on: null }, '2026-12-23', false],
+      ['only a first day, long after it', { starts_on: '2026-12-24', ends_on: null }, '2028-01-01', true],
+      ['only a last day, long before it', { starts_on: null, ends_on: '2026-12-31' }, '2025-01-01', true],
+      ['only a last day, after it', { starts_on: null, ends_on: '2026-12-31' }, '2027-01-01', false],
+      ['a missing first day', { ends_on: '2026-12-31' }, '2027-01-01', false],
+      ['a missing last day', { starts_on: '2026-12-24' }, '2026-12-23', false],
+      ['null dates', { starts_on: null, ends_on: null }, '2026-12-23', true],
+      ['no dates, as in an old copy', {}, '2026-12-23', true],
+    ])('takes null and missing as no limit: %s', (_name, dates, day, expected) => {
+      expect(isOnSale({ ...always, ...dates }, new Date(`${day}T12:00:00+01:00`))).toBe(expected);
+    });
+
+    it('still looks at the days and the hours', () => {
+      const lunch = { ...weekdays, starts_on: '2026-12-24', ends_on: '2026-12-31' };
+      expect(isOnSale(lunch, new Date('2026-12-24T14:00:00+01:00'))).toBe(true);
+      expect(isOnSale(lunch, new Date('2026-12-24T17:00:00+01:00'))).toBe(false);
+      expect(isOnSale(lunch, new Date('2026-12-26T14:00:00+01:00'))).toBe(false);
+    });
+  });
+
   it('a dish without hours is always on sale', () => {
     expect(isOnSale(null, new Date('2026-11-22T03:00:00Z'))).toBe(true);
   });

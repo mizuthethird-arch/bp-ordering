@@ -116,6 +116,22 @@ describe('catalog client', () => {
     expect(await client().readMenu()).toEqual([burger(), { ...tortilla(), modifier_groups: [] }, menuDelDia()]);
   });
 
+  it.each([
+    ['both dates', { starts_on: '2026-12-24', ends_on: '2026-12-31' }],
+    ['null dates', { starts_on: null, ends_on: null }],
+  ])('reads %s of a bundle into its hours, and the copy keeps them', async (_name, dates) => {
+    menu = { categories: [], bundles: [{ ...servedBundle(), ...dates }] };
+    const dishes = await client().readMenu();
+    expect(dishes.map((bundle) => bundle.sale_hours)).toEqual([{ ...menuDelDia().sale_hours, ...dates }]);
+    await saveMenu(db.pool, dishes);
+    expect((await findVariants(db.pool, [MENU]))[0]?.sale_hours).toEqual({ ...menuDelDia().sale_hours, ...dates });
+  });
+
+  it('fails on a bundle whose date is not a text', async () => {
+    menu = { categories: [], bundles: [{ ...servedBundle(), ends_on: 20261231 }] };
+    await expect(client().readMenu()).rejects.toThrow();
+  });
+
   it('reads the modifier groups of one dish', async () => {
     dishes[BURGER] = burger();
     expect(await client().readDish(BURGER)).toEqual(burger());

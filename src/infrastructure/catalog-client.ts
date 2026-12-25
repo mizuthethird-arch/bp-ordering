@@ -51,6 +51,8 @@ const bundleSchema = z.object({
   days: z.array(z.int()),
   starts_at: z.string(),
   ends_at: z.string(),
+  starts_on: z.string().nullable().optional(),
+  ends_on: z.string().nullable().optional(),
   courses: z.array(z.object({ name: z.string(), options: z.array(optionSchema) })),
 });
 

@@ -19,6 +19,7 @@ import {
   SEGUNDO_TORTILLA,
   TORTILLA_PINCHO,
   burger,
+  menuDelDia,
   menuWithoutPulpo,
 } from './catalog-fixtures.js';
 import { type ModifiersApp, QR_TOKEN, startModifiersApp } from './modifiers-harness.js';
@@ -231,6 +232,19 @@ describe('the hours of a menú del día', () => {
   ])('looks at the pickup time: %s', async (_name, pickup, status) => {
     const res = await quote([menuLine()], pickup);
     expect(res.status).toBe(status);
+    if (status === 409) expect(res.body.error.code).toBe('bundle_not_served');
+  });
+
+  it.each([
+    ['before its first day', { starts_on: '2026-11-21', ends_on: null }, 409],
+    ['on its only day', { starts_on: '2026-11-20', ends_on: '2026-11-20' }, 200],
+    ['after its last day', { starts_on: null, ends_on: '2026-11-19' }, 409],
+  ])('looks at the dates of the bundle: %s', async (_name, dates, status) => {
+    const hours = { days: [1, 2, 3, 4, 5], starts_at: '13:00', ends_at: '16:00', ...dates };
+    await saveMenu(h.db.pool, [menuDelDia({ sale_hours: hours })]);
+    const res = await quote([menuLine()]);
+    expect(res.status).toBe(status);
+    expectMatchesOpenApi(res, 'ordering', 'postOrdersQuote');
     if (status === 409) expect(res.body.error.code).toBe('bundle_not_served');
   });
 

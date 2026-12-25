@@ -13,6 +13,8 @@ export function loadOrderingConfig(source: EnvSource = process.env) {
       BOOKING_URL: z.url().default('http://booking:3000'),
       QR_ORDERS_PER_TOKEN_PER_HOUR: z.coerce.number().int().min(1).default(30),
       QR_ORDERS_PER_IP_PER_HOUR: z.coerce.number().int().min(1).default(120),
+      QR_CALLS_PER_TOKEN_PER_HOUR: z.coerce.number().int().min(1).default(20),
+      QR_BILLS_PER_TOKEN_PER_HOUR: z.coerce.number().int().min(1).default(600),
       IDENTITY_URL: z.url(),
       SERVICE_CLIENT_SECRET: z.string().min(1),
       VALKEY_URL: z.url(),
