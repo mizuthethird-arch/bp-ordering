@@ -7,6 +7,7 @@ import { readLineModifiers } from '../infrastructure/order-item-modifiers.reposi
 import { readVatTotals } from '../infrastructure/order-vat.repository.js';
 import { hashToken } from './checkout.service.js';
 import type { QuoteLine } from './price-lines.js';
+import { sendTicketSettled } from './ticket-settled.js';
 
 export interface OrderDetail {
   id: string;
@@ -150,6 +151,7 @@ export function createOrderMovesService(deps: {
         });
       }
       await outbox.enqueue(tx, 'order.status_changed', { order_id: orderId, from, to, actor_kind: 'staff' });
+      if (to === 'paid') await sendTicketSettled(tx, orderId, staff.venueId);
       return detail(tx, 'id = ?', [orderId]);
     });
   }

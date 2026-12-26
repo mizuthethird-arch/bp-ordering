@@ -2,6 +2,7 @@ import { createOutbox } from '@barpraza/service-kit';
 import type { EventEnvelope } from '@barpraza/contracts';
 import type { PoolConnection, ResultSetHeader, RowDataPacket } from 'mysql2/promise';
 import { paymentStatus } from '../domain/payment-status.js';
+import { sendTicketSettled } from './ticket-settled.js';
 
 export type PaymentEvent =
   EventEnvelope<'payment.succeeded'> | EventEnvelope<'payment.refunded'> | EventEnvelope<'payment.comped'>;
@@ -121,4 +122,5 @@ async function closeTicket(tx: PoolConnection, orderId: string, venueId: string,
     to: 'paid',
     actor_kind: 'system',
   });
+  await sendTicketSettled(tx, orderId, venueId);
 }
