@@ -177,4 +177,17 @@ describe('no ticket.settled', () => {
     expect(await statusOf(id)).toBe('paid');
     expect(await settled()).toEqual([]);
   });
+
+  it('when the transaction that closes the bill fails afterwards', async () => {
+    const id = await bill();
+    const closing = withTransaction(db.pool, async (tx) => {
+      await createOrderPayments({ now }).apply(tx, payment(id, 1850));
+      const [rows] = await tx.query<RowDataPacket[]>('SELECT status FROM orders WHERE id = ?', [id]);
+      expect(rows[0]?.['status']).toBe('paid');
+      throw new Error('failed after closing');
+    });
+    await expect(closing).rejects.toThrow('failed after closing');
+    expect(await statusOf(id)).toBe('open');
+    expect(await settled()).toEqual([]);
+  });
 });
